@@ -1,10 +1,12 @@
-﻿using System.Windows;
+using System;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
 using HyperDownloadManager.ViewModels.DataUnit;
 using HyperDownloadManager.ViewModels.Download;
+using HyperDownloadManager.ViewModels.Settings;
 using OxyPlot;
 using OxyPlot.Axes;
 using OxyPlot.Series;
@@ -22,7 +24,9 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private DownloadViewModel model = new DownloadViewModel();
         private TimeSpan sTime;
+        private double maxObservedSpeed = 1.0;
         private PlotModel Plot = new PlotModel();
+
         public DownloadDetailView(DownloadViewModel viewModel)
         {
             InitializeComponent();
@@ -30,7 +34,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             this.Id = viewModel.Id;
             this.DataContext = model;
 
-            Plot = CreatePlotModel(((SolidColorBrush)App.Current.Resources["SecondaryBrush"]).Color, ((SolidColorBrush)App.Current.Resources["AccentBrush"]).Color);
+            Plot = CreatePlotModel();
             speedChart.DataContext = Plot;
             speedChart.ActualController.UnbindMouseDown(OxyMouseButton.Left);
 
@@ -39,81 +43,153 @@ namespace HyperDownloadManager.Views.Pages.Download
             else
                 speedChart.Visibility = Visibility.Collapsed;
 
+            ThemeSettingsViewModel.OnThemeChanged += OnThemeChanged;
+            this.Loaded += (_, _) => ApplyChartTheme();
         }
-        private PlotModel CreatePlotModel(Color SecondaryBrush, Color AccentColor)
+
+        private void OnThemeChanged(object? sender, EventArgs e)
         {
-            PlotModel plotModel = new PlotModel();
-            OxyColor BorderColor = SecondaryBrush.ToOxyColor();
-            plotModel.TextColor = OxyColors.White;
-            plotModel.Padding = new OxyThickness(10);
-            plotModel.PlotMargins = new OxyThickness(30);
-            plotModel.PlotAreaBorderColor = OxyColors.Transparent;
-            TimeSpanAxis XAxis = new TimeSpanAxis()
+            Dispatcher.Invoke(ApplyChartTheme);
+        }
+
+        private static Color GetThemeColor(string key, Color fallback)
+        {
+            if (Application.Current?.TryFindResource(key) is SolidColorBrush brush)
+                return brush.Color;
+            if (Application.Current?.TryFindResource(key) is Color color)
+                return color;
+            return fallback;
+        }
+
+        private void ApplyChartTheme()
+        {
+            if (Plot == null) return;
+
+            OxyColor textColor = GetThemeColor("MutedForegroundBrush", Color.FromRgb(148, 163, 184)).ToOxyColor();
+            Color borderBase = GetThemeColor("BorderBrush", Color.FromRgb(45, 53, 72));
+            OxyColor gridColor = OxyColor.FromAColor(90, borderBase.ToOxyColor());
+            OxyColor accentColor = GetThemeColor("PrimaryBrush", Color.FromRgb(59, 130, 246)).ToOxyColor();
+
+            Plot.TextColor = textColor;
+            Plot.PlotAreaBorderColor = OxyColors.Transparent;
+
+            foreach (var axis in Plot.Axes)
+            {
+                axis.TextColor = textColor;
+                axis.TitleColor = textColor;
+                axis.TicklineColor = gridColor;
+                axis.MajorGridlineColor = gridColor;
+            }
+
+            if (Plot.Series.Count > 0 && Plot.Series[0] is AreaSeries area)
+            {
+                area.Color = accentColor;
+                area.Fill = OxyColor.FromAColor(48, accentColor);
+            }
+
+            Plot.InvalidatePlot(false);
+        }
+
+        private PlotModel CreatePlotModel()
+        {
+            OxyColor textColor = GetThemeColor("MutedForegroundBrush", Color.FromRgb(148, 163, 184)).ToOxyColor();
+            Color borderBase = GetThemeColor("BorderBrush", Color.FromRgb(45, 53, 72));
+            OxyColor gridColor = OxyColor.FromAColor(90, borderBase.ToOxyColor());
+            OxyColor accentColor = GetThemeColor("PrimaryBrush", Color.FromRgb(59, 130, 246)).ToOxyColor();
+
+            PlotModel plotModel = new PlotModel
+            {
+                Background = OxyColors.Transparent,
+                PlotAreaBackground = OxyColors.Transparent,
+                PlotAreaBorderColor = OxyColors.Transparent,
+                PlotAreaBorderThickness = new OxyThickness(0),
+                TextColor = textColor,
+                DefaultFont = "Segoe UI",
+                DefaultFontSize = 11,
+                Padding = new OxyThickness(4, 8, 8, 4),
+                PlotMargins = new OxyThickness(42, 8, 10, 24)
+            };
+
+            TimeSpanAxis xAxis = new TimeSpanAxis
             {
                 Position = AxisPosition.Bottom,
-                TicklineColor = BorderColor,
-                MajorGridlineStyle = LineStyle.Solid,
-                MinorGridlineStyle = LineStyle.Dot,
-                MajorGridlineColor = BorderColor,
-                MinorGridlineColor = BorderColor,
-                Key = "XA",
-
+                AxislineStyle = LineStyle.None,
+                TickStyle = TickStyle.None,
+                TicklineColor = gridColor,
+                MajorGridlineStyle = LineStyle.None,
+                MinorGridlineStyle = LineStyle.None,
+                TextColor = textColor,
+                IsZoomEnabled = false,
+                IsPanEnabled = false,
+                Key = "XA"
             };
-            LinearAxis YAxis = new LinearAxis()
+
+            LinearAxis yAxis = new LinearAxis
             {
                 Position = AxisPosition.Left,
-                TicklineColor = BorderColor,
-                MajorGridlineStyle = LineStyle.Solid,
-                MinorGridlineStyle = LineStyle.Dot,
-                MajorGridlineColor = BorderColor,
-                MinorGridlineColor = BorderColor,
-                Angle = 90,
+                AxislineStyle = LineStyle.None,
+                TickStyle = TickStyle.None,
+                TicklineColor = gridColor,
+                MajorGridlineStyle = LineStyle.Dash,
+                MinorGridlineStyle = LineStyle.None,
+                MajorGridlineColor = gridColor,
+                TextColor = textColor,
+                Angle = 0,
+                Minimum = 0,
                 Maximum = double.NaN,
-                Minimum = double.NaN,
-                Key = "YA",
-                Unit = "Mb/s"
+                StringFormat = "0.##",
+                Unit = "Mb/s",
+                IsZoomEnabled = false,
+                IsPanEnabled = false,
+                Key = "YA"
             };
-            plotModel.Axes.Clear();
-            plotModel.Series.Clear();
-            plotModel.Axes.Add(XAxis);
-            plotModel.Axes.Add(YAxis);
-            plotModel.Series.Add(new AreaSeries()
+
+            plotModel.Axes.Add(xAxis);
+            plotModel.Axes.Add(yAxis);
+
+            plotModel.Series.Add(new AreaSeries
             {
-                Color = AccentColor.ToOxyColor(),
+                Color = accentColor,
+                Fill = OxyColor.FromAColor(48, accentColor),
+                StrokeThickness = 2.2,
+                InterpolationAlgorithm = InterpolationAlgorithms.CanonicalSpline,
                 MarkerType = MarkerType.None,
-                MarkerStroke = OxyColors.White,
-                BrokenLineColor = OxyColors.White,
-                XAxisKey = XAxis.Key,
-                YAxisKey = YAxis.Key,
-                TrackerFormatString = ""
+                BrokenLineColor = OxyColors.Transparent,
+                XAxisKey = xAxis.Key,
+                YAxisKey = yAxis.Key,
+                TrackerFormatString = "{4:0.00} Mb/s"
             });
+
             return plotModel;
         }
+
         private void BackToMain_Click(object sender, RoutedEventArgs e)
         {
-            GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
+            if (GlobalSupervisor.MainWindow != null)
+                GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
         }
+
         public void ChartUpdate()
         {
             if (GlobalSupervisor.GeneralSettingsViewModel.UseChart)
             {
-                speedChart.Dispatcher.Invoke(new Action(() =>
+                speedChart.Dispatcher.Invoke(() =>
                 {
                     sTime = TimeSpan.FromSeconds(sTime.TotalSeconds + 1);
-                    if (Plot.Series.Count != 0)
+                    if (Plot.Series.Count != 0 && Plot.Series[0] is AreaSeries speedPoints)
                     {
-                        AreaSeries? speedPoints = (Plot.Series[0] as AreaSeries);
-                        if (speedPoints != null)
-                        {
-                            float speed = UnitConverter.ToMb(this.model.CurrentSpeed.OriginData);
-                            speedPoints.Points.Add(new DataPoint(sTime.TotalSeconds, speed));
-                            Plot.DefaultYAxis.Zoom(0, 2 * speed);
-                            Plot.InvalidatePlot(true);
-                        }
+                        float speed = UnitConverter.ToMb(this.model.CurrentSpeed.OriginData);
+                        if (speed > maxObservedSpeed)
+                            maxObservedSpeed = speed;
+
+                        speedPoints.Points.Add(new DataPoint(sTime.TotalSeconds, speed));
+                        Plot.DefaultYAxis.Zoom(0, Math.Max(1.0, maxObservedSpeed * 1.25));
+                        Plot.InvalidatePlot(true);
                     }
-                }));
+                });
             }
         }
+
         private void NewWindow_Click(object sender, RoutedEventArgs e)
         {
             DownloadWindow downloadWindow = new DownloadWindow(this.model);
@@ -121,18 +197,19 @@ namespace HyperDownloadManager.Views.Pages.Download
             NewWindow.Visibility = Visibility.Collapsed;
             BackToMain.Visibility = Visibility.Collapsed;
             this.model.IsSeparateWindowOpen = true;
-            GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
+            if (GlobalSupervisor.MainWindow != null)
+                GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
             this.model.DownloadWindow = downloadWindow;
             downloadWindow.Show();
         }
 
         private async void DownloadSettings_Click(object sender, RoutedEventArgs e)
         {
-            if(this.model.DownloadSettingsPage != null)
+            if (this.model.DownloadSettingsPage != null)
             {
                 if (this.model.IsSeparateWindowOpen)
                 {
-                    await DialogManager.ShowMessageBox("Cannot show settings while main app is not present", MessageLevel.Info, ButtonOrder.OK,true);
+                    await DialogManager.ShowMessageBox("Cannot show settings while main app is not present", MessageLevel.Info, ButtonOrder.OK, true);
                 }
                 else
                 {
@@ -164,7 +241,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                 {
                     this.model.DownloadWindow?.Close();
                 }
-                else
+                else if (GlobalSupervisor.MainWindow != null)
                 {
                     GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
                 }

@@ -1,33 +1,29 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System;
 using System.Windows;
-using System.Windows.Media;
-using ControlzEx.Theming;
 using HyperDownloadManager.Dialogs;
+using HyperDownloadManager.Utils;
 using LiteDB;
 
 namespace HyperDownloadManager.ViewModels.Settings
 {
     public class ThemeSettingsViewModel : ViewModel
     {
-
         private HDMTheme theme = HDMTheme.Dark;
+
+        public static event EventHandler? OnThemeChanged;
+
         public ThemeSettingsViewModel()
         {
             this.ThemeMode = HDMTheme.Dark;
             this.Id = new BsonValue(Guid.NewGuid());
         }
 
-        [BsonIgnore]
-        public static Theme LightTheme = new Theme("CustomLight", "CustomLight", "Light", "White", (Color)Application.Current.Resources["WBackgroundColor"], (Brush)Application.Current.Resources["BackgroundBrush"], true, false);
-        [BsonIgnore]
-        public static Theme DarkTheme = new Theme("CustomDark", "CustomDark", "Dark", "Black", (Color)Application.Current.Resources["DObsoleteColor"], (Brush)Application.Current.Resources["DObsoleteBrush"], true, false);
-        public HDMTheme ThemeMode { get { return theme; } set { theme = value; OnPropertyChanged(); } }
-        [BsonIgnore]
-        public Theme CurrentTheme { get; set; } = DarkTheme;
+        public HDMTheme ThemeMode
+        {
+            get { return theme; }
+            set { theme = value; OnPropertyChanged(); }
+        }
+
         [BsonId]
         public BsonValue? Id { get; set; }
 
@@ -35,21 +31,29 @@ namespace HyperDownloadManager.ViewModels.Settings
         {
             try
             {
-                ResourceDictionary themeResource = new ResourceDictionary();
-                switch (this.ThemeMode)
+                var targetSource = this.ThemeMode == HDMTheme.Light
+                    ? new Uri("Themes/LightTheme.xaml", UriKind.Relative)
+                    : new Uri("Themes/DarkTheme.xaml", UriKind.Relative);
+
+                var merged = Application.Current.Resources.MergedDictionaries;
+
+                // Replace existing theme dictionary cleanly instead of stacking duplicates
+                for (int i = merged.Count - 1; i >= 0; i--)
                 {
-                    case HDMTheme.Dark:
-                        themeResource.Source = new Uri("Themes/DarkTheme.xaml", UriKind.Relative);
-                        this.CurrentTheme = DarkTheme;
-                        break;
-                    case HDMTheme.Light:
-                        themeResource.Source = new Uri("Themes/LightTheme.xaml", UriKind.Relative);
-                        this.CurrentTheme = LightTheme;
-                        break;
+                    var src = merged[i].Source?.OriginalString ?? string.Empty;
+                    if (src.Contains("Themes/DarkTheme.xaml", StringComparison.OrdinalIgnoreCase) ||
+                        src.Contains("Themes/LightTheme.xaml", StringComparison.OrdinalIgnoreCase))
+                    {
+                        merged.RemoveAt(i);
+                    }
                 }
-                Application.Current.Resources.MergedDictionaries.Add(themeResource);
-                
-                ThemeManager.Current.ChangeTheme(Application.Current, GlobalSupervisor.ThemeSettingsViewModel.CurrentTheme);
+
+                // Insert right after Colors.xaml (or at index 0) so control styles can resolve theme brushes
+                int insertIndex = Math.Min(1, merged.Count);
+                merged.Insert(insertIndex, new ResourceDictionary { Source = targetSource });
+
+                DwmHelper.ApplyToAllWindows();
+                OnThemeChanged?.Invoke(this, EventArgs.Empty);
             }
             catch (Exception ex)
             {

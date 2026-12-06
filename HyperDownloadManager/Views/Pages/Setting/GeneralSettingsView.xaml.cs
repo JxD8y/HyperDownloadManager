@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -52,7 +52,7 @@ namespace HyperDownloadManager.Views.Pages.Setting
                     MinUnit.SelectedIndex = 2;
                     break;
                 case Unit.Gb:
-                    MinUnit.SelectedIndex = 2;
+                    MinUnit.SelectedIndex = 3;
                     break;
                 case Unit.Tb:
                     MinUnit.SelectedIndex = 4;

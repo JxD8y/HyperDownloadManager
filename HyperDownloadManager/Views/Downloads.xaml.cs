@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -118,10 +118,10 @@ namespace HyperDownloadManager.Views
             }
             else
             {
-                if(sender is ComboBox comboBox)
+                if(sender is ComboBox comboBox && comboBox.SelectedItem is ContainerViewModel selected)
                 {
-                    int id = ((ContainerViewModel)(comboBox.SelectedItem)).Id;
-                    ((ContainerViewModel)comboBox.SelectedItem).IsHighLighted = false;
+                    int id = selected.Id;
+                    selected.IsHighLighted = false;
                     ContainerManager.ChooseContainer(id);
                     downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
                 }

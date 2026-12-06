@@ -1,9 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
+using System;
 using System.Globalization;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
@@ -15,39 +11,26 @@ namespace HyperDownloadManager.Converters
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
-            if (value != null)
+            if (value is DownloadState state)
             {
-                if (value is DownloadState)
+                return state switch
                 {
-                    DownloadState _ds = (DownloadState)value;
-                    if (_ds == DownloadState.Paused)
-                    {
-                        return new SolidColorBrush(Colors.Orange);
-                    }
-                    else if (_ds == DownloadState.Downloading)
-                    {
-                        return new SolidColorBrush(Colors.SeaGreen);
-                    }
-                    else if (_ds == DownloadState.Completed)
-                    {
-                        return new SolidColorBrush(Colors.RoyalBlue);
-                    }
-                    else if (_ds == DownloadState.AwaitingOnCondition)
-                    {
-                        return (SolidColorBrush)Application.Current.Resources["AccentBrush"];
-                    }
-                    else if (_ds == DownloadState.Verifying)
-                    {
-                        return new SolidColorBrush((Color)Application.Current.Resources["VColor"]);
-                    }
-                    return new SolidColorBrush(Colors.IndianRed);
-                }
-                else
-                {
-                    return (SolidColorBrush)Application.Current.Resources["AccentBrush"];
-                }
+                    DownloadState.Paused => FindBrush("WarningBrush", Colors.Orange),
+                    DownloadState.Downloading => FindBrush("SuccessBrush", Colors.SeaGreen),
+                    DownloadState.Completed => FindBrush("AccentBrush", Colors.RoyalBlue),
+                    DownloadState.AwaitingOnCondition => FindBrush("AccentBrush", Colors.RoyalBlue),
+                    DownloadState.Verifying => FindBrush("VerifyBrush", Colors.MediumPurple),
+                    _ => FindBrush("DangerBrush", Colors.IndianRed)
+                };
             }
-            return (SolidColorBrush)Application.Current.Resources["AccentBrush"];
+            return FindBrush("AccentBrush", Colors.RoyalBlue);
+        }
+
+        private static Brush FindBrush(string key, Color fallback)
+        {
+            if (Application.Current?.TryFindResource(key) is Brush brush)
+                return brush;
+            return new SolidColorBrush(fallback);
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

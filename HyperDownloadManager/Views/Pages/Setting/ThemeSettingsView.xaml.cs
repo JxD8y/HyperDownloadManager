@@ -1,18 +1,7 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
 using HyperDownloadManager.ViewModels.Settings;
 
 namespace HyperDownloadManager.Views.Pages.Setting
@@ -23,28 +12,33 @@ namespace HyperDownloadManager.Views.Pages.Setting
     public partial class ThemeSettingsView : Page
     {
         ThemeSettingsViewModel model = new ThemeSettingsViewModel();
+
         public ThemeSettingsView(ThemeSettingsViewModel viewModel)
         {
             InitializeComponent();
             this.model = viewModel;
             this.DataContext = model;
-            if (this.model.ThemeMode == HDMTheme.Dark)
-            {
-                this.day.Visibility = Visibility.Visible;
-                this.night.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                this.day.Visibility = Visibility.Collapsed;
-                this.night.Visibility = Visibility.Visible;
-            }
+            UpdateSelectionUI();
         }
+
+        private void UpdateSelectionUI()
+        {
+            bool isDark = this.model.ThemeMode == HDMTheme.Dark;
+            darkActiveBadge.Visibility = isDark ? Visibility.Visible : Visibility.Collapsed;
+            lightActiveBadge.Visibility = isDark ? Visibility.Collapsed : Visibility.Visible;
+
+            var accent = Application.Current?.TryFindResource("PrimaryBrush") as Brush ?? Brushes.RoyalBlue;
+            var border = Application.Current?.TryFindResource("BorderBrush") as Brush ?? Brushes.Gray;
+
+            night.BorderBrush = isDark ? accent : border;
+            day.BorderBrush = isDark ? border : accent;
+        }
+
         private void night_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             this.model.ThemeMode = HDMTheme.Dark;
             this.model.ApplyTheme();
-            this.day.Visibility = Visibility.Visible;
-            this.night.Visibility = Visibility.Collapsed;
+            UpdateSelectionUI();
             SettingSupervisor.SaveThemeSettings();
         }
 
@@ -52,8 +46,7 @@ namespace HyperDownloadManager.Views.Pages.Setting
         {
             this.model.ThemeMode = HDMTheme.Light;
             this.model.ApplyTheme();
-            this.day.Visibility = Visibility.Collapsed;
-            this.night.Visibility = Visibility.Visible;
+            UpdateSelectionUI();
             SettingSupervisor.SaveThemeSettings();
         }
     }

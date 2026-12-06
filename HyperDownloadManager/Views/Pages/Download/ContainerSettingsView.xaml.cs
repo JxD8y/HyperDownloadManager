@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Forms;
 using System.Windows.Input;
@@ -167,6 +167,11 @@ namespace HyperDownloadManager.Views.Pages.Download
             downloadGrid.UnselectAll();
             selectedDownloads.Clear();
             downloadButtonContent.Content = $"Add Download: ({selectedDownloads.Count})";
+        }
+
+        private void CloseButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            GlobalSupervisor.MainWindow?.CloseDialog();
         }
     }
 }

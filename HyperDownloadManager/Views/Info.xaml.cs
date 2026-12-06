@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -23,6 +23,11 @@ namespace HyperDownloadManager.Views
         public Info()
         {
             InitializeComponent();
+        }
+
+        private void CloseButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            GlobalSupervisor.MainWindow?.CloseDialog();
         }
     }
 }
