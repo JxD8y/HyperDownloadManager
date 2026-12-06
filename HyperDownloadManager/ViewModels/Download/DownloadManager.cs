@@ -81,6 +81,9 @@ namespace HyperDownloadManager.ViewModels.Download
             viewModel.CurrentUrl = downloadInfo.Url?.OriginalString ?? "";
             viewModel.Icon = downloadInfo.Icon;
             viewModel.ResumeSupport = downloadInfo.Resumable;
+            viewModel.ETag = downloadInfo.ETag;
+            viewModel.LastModified = downloadInfo.LastModified;
+            viewModel.HasKnownSize = downloadInfo.HasKnownSize;
 
             string targetDirectory = !string.IsNullOrWhiteSpace(downloadInfo.SaveDirectory)
                 ? downloadInfo.SaveDirectory
@@ -94,11 +97,11 @@ namespace HyperDownloadManager.ViewModels.Download
                 int initialConnections = (viewModel.ResumeSupport && viewModel.ConfigViewModel != null)
                     ? (int)Math.Max(1u, viewModel.ConfigViewModel.Connections)
                     : 1;
-                viewModel.Sections = SectionPartitioner.CreateInitialSections(
+                List<DownloadSection> initialSections = SectionPartitioner.CreateInitialSections(
                     viewModel.FileSize.OriginData,
                     initialConnections,
                     viewModel.Supervisor.IOCore.GetPartFilePath);
-                viewModel.PartitionedConnections = viewModel.Sections.Count;
+                viewModel.ReplaceSections(initialSections, initialSections.Count);
             }
 
             viewModel.Serialized_id = new BsonValue(Guid.NewGuid());
@@ -128,12 +131,32 @@ namespace HyperDownloadManager.ViewModels.Download
 
             string candidate = Path.Combine(directory, safeFileName);
             int counter = 1;
-            while (File.Exists(candidate) || Directory.Exists(candidate))
+            while (File.Exists(candidate) ||
+                   Directory.Exists(candidate) ||
+                   Directory.Exists(candidate + DownloadViewModel.TempPartsFolderSuffix))
             {
                 candidate = Path.Combine(directory, $"{baseName} ({counter}){extension}");
                 counter++;
             }
             return candidate;
+        }
+
+        public static async Task StopAllForShutdownAsync()
+        {
+            List<DownloadViewModel> snapshot = DownloadViewModels.ToList();
+            List<Task> stopTasks = new List<Task>();
+            foreach (DownloadViewModel vm in snapshot)
+            {
+                if (vm.Supervisor != null && !vm.IsCompleted)
+                {
+                    stopTasks.Add(vm.Supervisor.StopAsync());
+                }
+            }
+
+            if (stopTasks.Count > 0)
+            {
+                try { await Task.WhenAll(stopTasks); } catch { }
+            }
         }
 
         public static async void Remove(DownloadViewModel? viewModel)
@@ -183,37 +206,45 @@ namespace HyperDownloadManager.ViewModels.Download
             if (downloadViewModel == null)
                 throw new Exception("download doesn't exist");
 
-            if (downloadViewModel.CurrentState == DownloadState.Downloading)
+            downloadViewModel.CurrentState = state;
+
+            void ApplyCollections()
+            {
                 Running.Remove(downloadViewModel);
-
-            else if (downloadViewModel.CurrentState == DownloadState.Paused)
                 Paused.Remove(downloadViewModel);
-
-            else if (downloadViewModel.CurrentState == DownloadState.Completed)
                 Completed.Remove(downloadViewModel);
-
-            else if (downloadViewModel.CurrentState == DownloadState.AwaitingOnCondition)
                 ScheduledDownloads.Remove(downloadViewModel);
 
-            if (state == DownloadState.Completed)
-            {
-                Completed.Add(downloadViewModel);
-            }
-            else if (state == DownloadState.Paused)
-            {
-                Paused.Add(downloadViewModel);
-            }
-            else if (state == DownloadState.Downloading)
-            {
-                Running.Add(downloadViewModel);
-            }
-            else if (state == DownloadState.AwaitingOnCondition)
-            {
-                ScheduledDownloads.Add(downloadViewModel);
+                switch (downloadViewModel.CurrentState)
+                {
+                    case DownloadState.Completed:
+                        if (!Completed.Contains(downloadViewModel))
+                            Completed.Add(downloadViewModel);
+                        break;
+                    case DownloadState.Paused:
+                        if (!Paused.Contains(downloadViewModel))
+                            Paused.Add(downloadViewModel);
+                        break;
+                    case DownloadState.Downloading:
+                        if (!Running.Contains(downloadViewModel))
+                            Running.Add(downloadViewModel);
+                        break;
+                    case DownloadState.AwaitingOnCondition:
+                        if (!ScheduledDownloads.Contains(downloadViewModel))
+                            ScheduledDownloads.Add(downloadViewModel);
+                        break;
+                }
             }
 
-            downloadViewModel.CurrentState = state;
-            
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess())
+            {
+                ApplyCollections();
+            }
+            else if (!dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+            {
+                dispatcher.BeginInvoke((Action)ApplyCollections);
+            }
         }
         #endregion
         #region DownloadViewRepo
@@ -234,16 +265,25 @@ namespace HyperDownloadManager.ViewModels.Download
         }
         public static void UpdateDownload(DownloadViewModel downloadViewModel)
         {
+            if (downloadViewModel == null)
+                return;
+
             lock (downloadViewModel)
             {
-                try
+                lock (downloadViewModel.SectionsLock)
                 {
-                    if (downloadViewModel.Serialized_id == null)
-                        downloadViewModel.Serialized_id = new BsonValue(new Guid());
+                    try
+                    {
+                        if (downloadViewModel.Serialized_id == null)
+                            downloadViewModel.Serialized_id = new BsonValue(Guid.NewGuid());
 
-                    LitedbRepo<DownloadViewModel>.Update(downloadViewModel.Serialized_id, downloadViewModel, LitedbRepo<DownloadViewModel>.DownloadsColName);
+                        LitedbRepo<DownloadViewModel>.Update(downloadViewModel.Serialized_id, downloadViewModel, LitedbRepo<DownloadViewModel>.DownloadsColName);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogManager.Log(MessageLevel.Error, LogSection.Database, $"Fail to update download ({downloadViewModel.DownloadName}): {ex.Message}");
+                    }
                 }
-                catch { }
             }
         }
         public static void RemoveDownload(BsonValue id)
@@ -345,8 +385,12 @@ namespace HyperDownloadManager.ViewModels.Download
             downloadViewModel.FileSize = unsafeDownloadView.FileSize;
             downloadViewModel.CurrentUrl = unsafeDownloadView.CurrentUrl;
             downloadViewModel.ResumeSupport = unsafeDownloadView.ResumeSupport;
-            downloadViewModel.Sections = unsafeDownloadView.Sections ?? new List<DownloadSection>();
-            downloadViewModel.PartitionedConnections = unsafeDownloadView.PartitionedConnections;
+            downloadViewModel.ETag = unsafeDownloadView.ETag;
+            downloadViewModel.LastModified = unsafeDownloadView.LastModified;
+            downloadViewModel.HasKnownSize = unsafeDownloadView.HasKnownSize;
+            downloadViewModel.ReplaceSections(
+                unsafeDownloadView.Sections ?? new List<DownloadSection>(),
+                unsafeDownloadView.PartitionedConnections);
 
             if (!downloadViewModel.ResumeSupport)
                 unsafeConfig.Connections = 1;
@@ -356,6 +400,7 @@ namespace HyperDownloadManager.ViewModels.Download
             try
             {
                 downloadViewModel.Icon = IOUtility.GetFileIcon(downloadViewModel.CurrentFileName ?? "");
+                downloadViewModel.Supervisor?.IOCore.MigrateLegacyTempFolderIfNeeded();
                 string? tempFolder = downloadViewModel.GetTempFolderPath();
                 bool hasTempFolder = !string.IsNullOrEmpty(tempFolder) && Directory.Exists(tempFolder);
                 bool hasFinalFile = !string.IsNullOrEmpty(downloadViewModel.FileSavePath) && File.Exists(downloadViewModel.FileSavePath);

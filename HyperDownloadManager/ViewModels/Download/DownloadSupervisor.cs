@@ -48,8 +48,13 @@ namespace HyperDownloadManager.ViewModels.Download
 
         private CancellationTokenSource ConditionCancelToken = new CancellationTokenSource();
         private CancellationTokenSource? sessionCts;
+        private CancellationTokenSource? retryCts;
         private Task? activeWorkersTask;
         private readonly SemaphoreSlim lifecycleLock = new SemaphoreSlim(1, 1);
+        private readonly SemaphoreSlim configChangeLock = new SemaphoreSlim(1, 1);
+        private long sessionGeneration = 0;
+        private volatile bool stopRequested = false;
+        private int stallRestartInProgress = 0;
 
         private long totalBytesCounter = 0;
         private long lastUiProgressTick = 0;
@@ -114,51 +119,59 @@ namespace HyperDownloadManager.ViewModels.Download
             if (this.model == null || this.model.IsCompleted)
                 return;
 
-            if (this.model.CurrentState == DownloadState.MergingSections)
-                return;
-
-            bool wasWorking = this.isWorking ||
-                              this.model.CurrentState == DownloadState.Downloading ||
-                              this.model.CurrentState == DownloadState.Verifying;
-
-            if (wasWorking)
+            await configChangeLock.WaitAsync();
+            try
             {
-                await this.StopAsync();
-            }
+                if (this.model.IsCompleted || this.model.CurrentState == DownloadState.MergingSections)
+                    return;
 
-            if (this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
-            {
-                await lifecycleLock.WaitAsync();
-                try
+                bool wasWorking = this.isWorking ||
+                                  this.model.CurrentState == DownloadState.Downloading ||
+                                  this.model.CurrentState == DownloadState.Verifying;
+
+                if (wasWorking)
                 {
-                    int targetConnections = (int)Math.Max(1u, this.model.ConfigViewModel?.Connections ?? 1u);
-                    bool hasProgressOrSections = this.model.Sections.Count > 0 || this.model.DownloadedSize.OriginData > 0;
-                    if (hasProgressOrSections || this.model.PartitionedConnections != targetConnections)
+                    await this.StopAsync();
+                }
+
+                if (this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
+                {
+                    await lifecycleLock.WaitAsync();
+                    try
                     {
-                        DownloadManager.SetState(this.model, DownloadState.Repartitioning);
-                        IOCore.PrepareOrRepartitionSections(targetConnections, out _);
-                        DownloadManager.UpdateDownload(this.model);
-                        DownloadManager.SetState(this.model, DownloadState.Paused);
-                        this.model.NotifySectionsChanged();
+                        int targetConnections = (int)Math.Max(1u, this.model.ConfigViewModel?.Connections ?? 1u);
+                        bool hasProgressOrSections = this.model.GetSectionsSnapshot().Count > 0 || this.model.DownloadedSize.OriginData > 0;
+                        if (hasProgressOrSections || this.model.PartitionedConnections != targetConnections)
+                        {
+                            DownloadManager.SetState(this.model, DownloadState.Repartitioning);
+                            IOCore.PrepareOrRepartitionSections(targetConnections, out _);
+                            DownloadManager.UpdateDownload(this.model);
+                            DownloadManager.SetState(this.model, DownloadState.Paused);
+                            this.model.NotifySectionsChanged();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AlertUser($"Failed to repartition download: {ex.Message}", MessageLevel.Error, true);
+                        DownloadManager.SetState(this.model, DownloadState.Error);
+                        return;
+                    }
+                    finally
+                    {
+                        lifecycleLock.Release();
                     }
                 }
-                catch (Exception ex)
+
+                this.DownloadCore = null;
+
+                if (wasWorking)
                 {
-                    AlertUser($"Failed to repartition download: {ex.Message}", MessageLevel.Error, true);
-                    DownloadManager.SetState(this.model, DownloadState.Error);
-                    return;
-                }
-                finally
-                {
-                    lifecycleLock.Release();
+                    await this.StartAsync(true);
                 }
             }
-
-            this.DownloadCore = null;
-
-            if (wasWorking)
+            finally
             {
-                await this.StartAsync(true);
+                configChangeLock.Release();
             }
         }
         #endregion
@@ -221,11 +234,15 @@ namespace HyperDownloadManager.ViewModels.Download
                 }
             }
 
+            stopRequested = false;
+            try { Interlocked.Exchange(ref retryCts, null)?.Cancel(); } catch (ObjectDisposedException) { }
+            long startGen = Interlocked.Read(ref sessionGeneration);
+
             this.model.StartTime = DateTime.Now;
             if (!ignoreCondition && this.model.ConfigViewModel?.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
             {
                 await this.DoCondition();
-                if (ConditionCancelToken.IsCancellationRequested)
+                if (ConditionCancelToken.IsCancellationRequested || stopRequested || Interlocked.Read(ref sessionGeneration) != startGen)
                     return;
             }
             this.model.StartTime = DateTime.Now;
@@ -233,17 +250,26 @@ namespace HyperDownloadManager.ViewModels.Download
             await lifecycleLock.WaitAsync();
             try
             {
-                if (this.isWorking || this.model.IsCompleted)
+                if (this.isWorking ||
+                    this.model.IsCompleted ||
+                    stopRequested ||
+                    Interlocked.Read(ref sessionGeneration) != startGen)
+                {
                     return;
+                }
+
+                bool migratedLegacyFolder = IOCore.MigrateLegacyTempFolderIfNeeded();
+                if (migratedLegacyFolder)
+                    DownloadManager.UpdateDownload(this.model);
 
                 // Check if final file is already complete on disk (with no temp folder left).
                 if (!IOCore.TempFolderExists() &&
-                    this.model.Sections.Count == 0 &&
                     !string.IsNullOrWhiteSpace(this.model.FileSavePath) &&
                     File.Exists(this.model.FileSavePath) &&
                     this.model.FileSize.OriginData > 0 &&
                     new FileInfo(this.model.FileSavePath).Length == this.model.FileSize.OriginData)
                 {
+                    this.model.ClearSections();
                     this.isCompleted = true;
                     this.model.DownloadedSize = this.model.FileSize;
                     this.model.CurrentPercent = 100f;
@@ -278,16 +304,23 @@ namespace HyperDownloadManager.ViewModels.Download
                     DownloadManager.UpdateDownload(this.model);
                 this.model.NotifySectionsChanged();
 
-                // If all sections are already downloaded (e.g. crash right before merge), merge right away.
-                if (this.model.FileSize.OriginData > 0 &&
-                    SectionPartitioner.CoversRangeCompletely(this.model.Sections, this.model.FileSize.OriginData) &&
-                    this.model.Sections.All(s => s.IsCompleted))
+                if (stopRequested || Interlocked.Read(ref sessionGeneration) != startGen)
                 {
-                    _ = FinalizeAndMergeAsync();
+                    DownloadManager.SetState(this.model, DownloadState.Paused);
                     return;
                 }
 
-                LaunchCoreAndWorkers();
+                // If all sections are already downloaded (e.g. crash right before merge), merge right away.
+                List<DownloadSection> snapshot = this.model.GetSectionsSnapshot();
+                if (this.model.FileSize.OriginData > 0 &&
+                    SectionPartitioner.CoversRangeCompletely(snapshot, this.model.FileSize.OriginData) &&
+                    snapshot.All(s => s.IsCompleted))
+                {
+                    activeWorkersTask = Task.Run(() => FinalizeAndMergeAsync());
+                    return;
+                }
+
+                LaunchCoreAndWorkers(startGen);
             }
             catch (Exception ex)
             {
@@ -301,8 +334,11 @@ namespace HyperDownloadManager.ViewModels.Download
             }
         }
 
-        private void LaunchCoreAndWorkers()
+        private void LaunchCoreAndWorkers(long expectedGen)
         {
+            if (stopRequested || Interlocked.Read(ref sessionGeneration) != expectedGen)
+                return;
+
             if (DownloadCore != null)
             {
                 DownloadCore.Pause();
@@ -338,162 +374,250 @@ namespace HyperDownloadManager.ViewModels.Download
             DownloadManager.SetState(this.model, DownloadState.Downloading);
             this.StartTimers();
 
-            activeWorkersTask = Task.Run(() => RunWorkersAsync(httpCore, cts));
+            activeWorkersTask = Task.Run(() => RunWorkersAsync(httpCore, cts, expectedGen));
         }
 
-        private async Task RunWorkersAsync(HttpDownloadCore core, CancellationTokenSource cts)
+        private async Task RunWorkersAsync(HttpDownloadCore core, CancellationTokenSource cts, long expectedGen)
         {
-            List<DownloadSection> pendingSections = this.model.Sections
-                .Where(s => !s.IsCompleted)
-                .OrderBy(s => s.StartOffset)
-                .ToList();
-
-            if (pendingSections.Count == 0)
+            try
             {
-                await FinalizeAndMergeAsync();
-                return;
-            }
-
-            int maxParallel = (this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
-                ? Math.Max(1, this.model.PartitionedConnections)
-                : 1;
-
-            long maxFileSizeBytes = UnitConverter.ConvertToByte(Unit.Gb, this.model.ConfigViewModel?.MaxFileSize ?? 0);
-            bool maxFileSizeHit = false;
-            string? firstError = null;
-
-            using var workerPool = new SemaphoreSlim(maxParallel, maxParallel);
-            var workerTasks = new List<Task>(pendingSections.Count);
-
-            foreach (DownloadSection section in pendingSections)
-            {
-                workerTasks.Add(Task.Run(async () =>
+                List<DownloadSection> pendingSections;
+                lock (this.model.SectionsLock)
                 {
-                    bool acquired = false;
-                    try
+                    pendingSections = this.model.Sections
+                        .Where(s => !s.IsCompleted)
+                        .OrderBy(s => s.StartOffset)
+                        .ToList();
+                }
+
+                if (pendingSections.Count == 0)
+                {
+                    if (!cts.IsCancellationRequested && !stopRequested)
+                        await FinalizeAndMergeAsync();
+                    return;
+                }
+
+                int maxParallel = (this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
+                    ? Math.Max(1, this.model.PartitionedConnections)
+                    : 1;
+
+                long maxFileSizeBytes = UnitConverter.ConvertToByte(Unit.Gb, this.model.ConfigViewModel?.MaxFileSize ?? 0);
+                bool maxFileSizeHit = false;
+                SectionDownloadResult? firstFailure = null;
+
+                using var workerPool = new SemaphoreSlim(maxParallel, maxParallel);
+                var workerTasks = new List<Task>(pendingSections.Count);
+
+                foreach (DownloadSection section in pendingSections)
+                {
+                    workerTasks.Add(Task.Run(async () =>
                     {
-                        await workerPool.WaitAsync(cts.Token);
-                        acquired = true;
-                        if (cts.IsCancellationRequested)
-                            return;
-
-                        section.IsActive = true;
-                        this.model.NotifySectionsChanged();
-                        ThrottledStream stream = IOCore.OpenSectionStream(section, maxParallel);
-
-                        SectionDownloadResult result = await core.DownloadSectionAsync(
-                            section,
-                            this.model.FileSize.OriginData,
-                            stream,
-                            canContinue: nextBytes =>
-                            {
-                                if (maxFileSizeBytes > 0 && Interlocked.Read(ref totalBytesCounter) + nextBytes > maxFileSizeBytes)
-                                {
-                                    maxFileSizeHit = true;
-                                    cts.Cancel();
-                                    return false;
-                                }
-                                return !cts.IsCancellationRequested;
-                            },
-                            onBytesWritten: written =>
-                            {
-                                long total = Interlocked.Add(ref totalBytesCounter, written);
-                                ReceivedBytes = total;
-
-                                long now = Environment.TickCount64;
-                                long prev = Interlocked.Read(ref lastUiProgressTick);
-                                if (now - prev >= 100 && Interlocked.CompareExchange(ref lastUiProgressTick, now, prev) == prev)
-                                {
-                                    this.model.DownloadedSize = new UnitValue(total);
-                                    if (this.model.FileSize.OriginData > 0)
-                                    {
-                                        this.model.CurrentPercent = Math.Min(
-                                            100f,
-                                            IOUtility.CalculatePercent(total, this.model.FileSize.OriginData));
-                                    }
-                                    this.model.NotifySectionsChanged();
-                                }
-                            },
-                            cts.Token);
-
-                        if (result.Status == SectionDownloadStatus.Error)
+                        bool acquired = false;
+                        try
                         {
-                            Interlocked.CompareExchange(ref firstError, result.ErrorMessage ?? "Download error.", null);
+                            await workerPool.WaitAsync(cts.Token);
+                            acquired = true;
+                            if (cts.IsCancellationRequested)
+                                return;
+
+                            section.IsActive = true;
+                            this.model.NotifySectionsChanged();
+                            ThrottledStream stream = IOCore.OpenSectionStream(section, maxParallel);
+
+                            SectionDownloadResult result = await core.DownloadSectionAsync(
+                                section,
+                                this.model.FileSize.OriginData,
+                                stream,
+                                canContinue: nextBytes =>
+                                {
+                                    if (maxFileSizeBytes > 0 && Interlocked.Read(ref totalBytesCounter) + nextBytes > maxFileSizeBytes)
+                                    {
+                                        maxFileSizeHit = true;
+                                        cts.Cancel();
+                                        return false;
+                                    }
+                                    return !cts.IsCancellationRequested;
+                                },
+                                onBytesWritten: written =>
+                                {
+                                    long total = Interlocked.Add(ref totalBytesCounter, written);
+                                    ReceivedBytes = total;
+
+                                    long now = Environment.TickCount64;
+                                    long prev = Interlocked.Read(ref lastUiProgressTick);
+                                    if (now - prev >= 100 && Interlocked.CompareExchange(ref lastUiProgressTick, now, prev) == prev)
+                                    {
+                                        this.model.DownloadedSize = new UnitValue(total);
+                                        if (this.model.FileSize.OriginData > 0)
+                                        {
+                                            this.model.CurrentPercent = Math.Min(
+                                                100f,
+                                                IOUtility.CalculatePercent(total, this.model.FileSize.OriginData));
+                                        }
+                                        this.model.NotifySectionsChanged();
+                                    }
+                                },
+                                cts.Token);
+
+                            if (result.Status == SectionDownloadStatus.Error)
+                            {
+                                Interlocked.CompareExchange(ref firstFailure, result, null);
+                                cts.Cancel();
+                            }
+                        }
+                        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                        {
+                        }
+                        catch (Exception ex)
+                        {
+                            var failure = new SectionDownloadResult(
+                                SectionDownloadStatus.Error,
+                                0,
+                                ex.Message,
+                                SectionDownloadFailureKind.NetworkOrIo);
+                            Interlocked.CompareExchange(ref firstFailure, failure, null);
                             cts.Cancel();
                         }
-                    }
-                    catch (OperationCanceledException) when (cts.IsCancellationRequested)
-                    {
-                    }
-                    catch (Exception ex)
-                    {
-                        Interlocked.CompareExchange(ref firstError, ex.Message, null);
-                        cts.Cancel();
-                    }
-                    finally
-                    {
-                        section.IsActive = false;
-                        IOCore.CloseSectionStream(section.Index);
-                        this.model.NotifySectionsChanged();
-                        if (acquired)
-                            workerPool.Release();
-                    }
-                }));
-            }
-
-            await Task.WhenAll(workerTasks);
-
-            IOCore.CloseAllSectionStreams();
-            long finalSyncedTotal = IOCore.SyncSectionsFromDisk();
-            Interlocked.Exchange(ref totalBytesCounter, finalSyncedTotal);
-            ReceivedBytes = finalSyncedTotal;
-            DownloadManager.UpdateDownload(this.model);
-
-            if (maxFileSizeHit)
-            {
-                StopTimers();
-                this.isWorking = false;
-                this.model.CurrentSpeed = new UnitValue(0);
-                DownloadManager.SetState(this.model, DownloadState.Paused);
-                AlertUser("Download reached its maximum file size.", MessageLevel.Info);
-                return;
-            }
-
-            if (firstError != null)
-            {
-                StopTimers();
-                this.isWorking = false;
-                this.model.CurrentSpeed = new UnitValue(0);
-
-                bool autoResume = GlobalSupervisor.NetworkSettingsViewModel?.ResumeAfterError ?? true;
-                if (autoResume && this.model.ResumeSupport && retryCounter < 20)
-                {
-                    retryCounter++;
-                    AlertUser($"An error occurred: {firstError}", MessageLevel.Error, false, true);
-                    DownloadManager.SetState(this.model, DownloadState.Paused);
-                    await Task.Delay(500);
-                    await StartAsync(true);
+                        finally
+                        {
+                            section.IsActive = false;
+                            IOCore.CloseSectionStream(section.Index);
+                            this.model.NotifySectionsChanged();
+                            if (acquired)
+                                workerPool.Release();
+                        }
+                    }));
                 }
-                else
+
+                await Task.WhenAll(workerTasks);
+
+                IOCore.CloseAllSectionStreams();
+                long finalSyncedTotal = IOCore.SyncSectionsFromDisk();
+                Interlocked.Exchange(ref totalBytesCounter, finalSyncedTotal);
+                ReceivedBytes = finalSyncedTotal;
+                DownloadManager.UpdateDownload(this.model);
+
+                if (maxFileSizeHit)
+                {
+                    StopTimers();
+                    this.isWorking = false;
+                    this.model.CurrentSpeed = new UnitValue(0);
+                    DownloadManager.SetState(this.model, DownloadState.Paused);
+                    AlertUser("Download reached its maximum file size.", MessageLevel.Info);
+                    return;
+                }
+
+                if (stopRequested || Interlocked.Read(ref sessionGeneration) != expectedGen)
+                {
+                    // Paused or cancelled externally; StopAsync handles state transition.
+                    return;
+                }
+
+                if (firstFailure != null)
+                {
+                    StopTimers();
+                    this.isWorking = false;
+                    this.model.CurrentSpeed = new UnitValue(0);
+                    string errMsg = firstFailure.ErrorMessage ?? "Download error.";
+
+                    if (firstFailure.FailureKind == SectionDownloadFailureKind.RemoteFileChanged)
+                    {
+                        DownloadManager.SetState(this.model, DownloadState.Error);
+                        AlertUser($"Cannot safely resume: {errMsg}", MessageLevel.Error);
+                        return;
+                    }
+
+                    if (firstFailure.FailureKind == SectionDownloadFailureKind.RangeIgnored)
+                    {
+                        if (finalSyncedTotal == 0 && this.model.ResumeSupport)
+                        {
+                            this.model.ResumeSupport = false;
+                            if (this.model.ConfigViewModel != null)
+                                this.model.ConfigViewModel.Connections = 1;
+                            DownloadManager.UpdateDownload(this.model);
+                            LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Server ignored Range header for {this.model.DownloadName}; falling back to single non-resumable connection.", true);
+                            DownloadManager.SetState(this.model, DownloadState.Paused);
+                            ScheduleRetryAfterDelay(expectedGen, 250);
+                        }
+                        else
+                        {
+                            DownloadManager.SetState(this.model, DownloadState.Error);
+                            AlertUser($"Server ignored Range resume header after {finalSyncedTotal} bytes were already downloaded; stopped to prevent corruption.", MessageLevel.Error);
+                        }
+                        return;
+                    }
+
+                    bool autoResume = GlobalSupervisor.NetworkSettingsViewModel?.ResumeAfterError ?? true;
+                    if (autoResume && this.model.ResumeSupport && retryCounter < 20)
+                    {
+                        retryCounter++;
+                        this.model.ErrorMessage = errMsg;
+                        LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Download '{this.model.DownloadName}' error (retry {retryCounter}/20): {errMsg}", true);
+                        DownloadManager.SetState(this.model, DownloadState.Paused);
+                        ScheduleRetryAfterDelay(expectedGen, 500);
+                    }
+                    else
+                    {
+                        DownloadManager.SetState(this.model, DownloadState.Error);
+                        AlertUser(
+                            autoResume
+                                ? $"Couldn't solve error after {retryCounter} tries: {errMsg}"
+                                : $"An error occurred during download: {errMsg}",
+                            MessageLevel.Error);
+                    }
+                    return;
+                }
+
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                retryCounter = 0;
+                await FinalizeAndMergeAsync();
+            }
+            catch (Exception ex)
+            {
+                IOCore.CloseAllSectionStreams();
+                IOCore.SyncSectionsFromDisk();
+                StopTimers();
+                this.isWorking = false;
+                this.model.CurrentSpeed = new UnitValue(0);
+                if (!stopRequested)
                 {
                     DownloadManager.SetState(this.model, DownloadState.Error);
-                    AlertUser(
-                        autoResume
-                            ? $"Couldn't solve error after {retryCounter} tries: {firstError}"
-                            : $"An error occurred during download: {firstError}",
-                        MessageLevel.Error);
+                    AlertUser($"Unexpected worker error: {ex.Message}", MessageLevel.Error);
                 }
-                return;
             }
+        }
 
-            if (cts.IsCancellationRequested)
+        private void ScheduleRetryAfterDelay(long expectedGen, int delayMs)
+        {
+            var localCts = new CancellationTokenSource();
+            try { Interlocked.Exchange(ref retryCts, localCts)?.Cancel(); } catch (ObjectDisposedException) { }
+
+            _ = Task.Run(async () =>
             {
-                // Paused cleanly (StopAsync handles state transition).
-                return;
-            }
-
-            retryCounter = 0;
-            await FinalizeAndMergeAsync();
+                try
+                {
+                    await Task.Delay(delayMs, localCts.Token);
+                    if (stopRequested || Interlocked.Read(ref sessionGeneration) != expectedGen)
+                        return;
+                    await StartAsync(true);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    LogManager.Log(MessageLevel.Error, LogSection.Download, $"Auto-retry failed: {ex.Message}");
+                }
+                finally
+                {
+                    Interlocked.CompareExchange(ref retryCts, null, localCts);
+                    localCts.Dispose();
+                }
+            });
         }
 
         private async Task FinalizeAndMergeAsync()
@@ -512,8 +636,7 @@ namespace HyperDownloadManager.ViewModels.Download
             {
                 await Task.Run(() => IOCore.MergeSectionsAsync());
 
-                this.model.Sections.Clear();
-                this.model.PartitionedConnections = 0;
+                this.model.ClearSections();
                 this.isWorking = false;
                 this.isCompleted = true;
                 this.model.CurrentPercent = 100f;
@@ -550,44 +673,63 @@ namespace HyperDownloadManager.ViewModels.Download
             if (this.model == null)
                 return;
 
-            if (this.model.CurrentState == DownloadState.MergingSections)
-                return;
+            Interlocked.Increment(ref sessionGeneration);
+            stopRequested = true;
+
+            try { Interlocked.Exchange(ref retryCts, null)?.Cancel(); } catch (ObjectDisposedException) { }
 
             if (this.model.CurrentState == DownloadState.AwaitingOnCondition &&
                 this.model.ConfigViewModel?.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
             {
-                ConditionCancelToken.Cancel();
-                return;
+                try { ConditionCancelToken.Cancel(); } catch (ObjectDisposedException) { }
             }
 
-            if (this.model.CurrentState == DownloadState.Downloading ||
-                this.model.CurrentState == DownloadState.Verifying ||
-                this.isWorking ||
-                activeWorkersTask != null)
+            try { Interlocked.Exchange(ref sessionCts, null)?.Cancel(); } catch (ObjectDisposedException) { }
+            DownloadCore?.Pause();
+
+            Task? workers = null;
+            await lifecycleLock.WaitAsync();
+            try
             {
-                try
-                {
-                    Interlocked.Exchange(ref sessionCts, null)?.Cancel();
-                }
-                catch (ObjectDisposedException) { }
-
-                DownloadCore?.Pause();
-
-                Task? workers = activeWorkersTask;
+                workers = activeWorkersTask;
                 activeWorkersTask = null;
-                if (workers != null)
-                {
-                    try { await workers; } catch { }
-                }
+            }
+            finally
+            {
+                lifecycleLock.Release();
+            }
 
-                IOCore.CloseAllSectionStreams();
-                IOCore.SyncSectionsFromDisk();
-                StopTimers();
-                this.isWorking = false;
-                this.model.CurrentSpeed = new UnitValue(0);
-                DownloadManager.SetState(this.model, DownloadState.Paused);
-                this.model.NotifySectionsChanged();
-                DownloadManager.UpdateDownload(this.model);
+            if (workers != null)
+            {
+                try { await workers; } catch { }
+            }
+
+            await lifecycleLock.WaitAsync();
+            try
+            {
+                if (this.isCompleted || this.model.CurrentState == DownloadState.Completed)
+                    return;
+
+                if (activeWorkersTask == null &&
+                    (this.model.CurrentState == DownloadState.Downloading ||
+                     this.model.CurrentState == DownloadState.Verifying ||
+                     this.model.CurrentState == DownloadState.Repartitioning ||
+                     this.isWorking ||
+                     workers != null))
+                {
+                    IOCore.CloseAllSectionStreams();
+                    IOCore.SyncSectionsFromDisk();
+                    StopTimers();
+                    this.isWorking = false;
+                    this.model.CurrentSpeed = new UnitValue(0);
+                    DownloadManager.SetState(this.model, DownloadState.Paused);
+                    this.model.NotifySectionsChanged();
+                    DownloadManager.UpdateDownload(this.model);
+                }
+            }
+            finally
+            {
+                lifecycleLock.Release();
             }
         }
 
@@ -640,15 +782,6 @@ namespace HyperDownloadManager.ViewModels.Download
         #region VerifyingAndErrorProcessing
         private bool ProcessError()
         {
-            if (this.model.IsErrorOccurred)
-            {
-                if (NetworkUtility.GetServerPing(NetworkUtility.DefaultPingHost2) < 0)
-                {
-                    AlertUser("No internet connection.", MessageLevel.Error, true);
-                    return false;
-                }
-                return true;
-            }
             return true;
         }
         #endregion
@@ -716,7 +849,7 @@ namespace HyperDownloadManager.ViewModels.Download
             catch { }
         }
 
-        private async void SpeedTimer_Elapsed(object? sender, ElapsedEventArgs e)
+        private void SpeedTimer_Elapsed(object? sender, ElapsedEventArgs e)
         {
             try
             {
@@ -737,18 +870,21 @@ namespace HyperDownloadManager.ViewModels.Download
 
                 if (bytesDelta == 0)
                 {
-                    speedLockTimes += 1;
-                    if (speedLockTimes >= 20 && this.model.ResumeSupport)
+                    int stalledTicks = Interlocked.Increment(ref speedLockTimes);
+                    if (stalledTicks >= 20 && this.model.ResumeSupport && !stopRequested)
                     {
-                        speedLockTimes = 0;
-                        await this.StopAsync();
-                        await this.StartAsync(true);
+                        Interlocked.Exchange(ref speedLockTimes, 0);
+                        if (Interlocked.CompareExchange(ref stallRestartInProgress, 1, 0) == 0)
+                        {
+                            long expectedGen = Interlocked.Read(ref sessionGeneration);
+                            _ = RestartStalledDownloadAsync(expectedGen);
+                        }
                         return;
                     }
                 }
                 else
                 {
-                    speedLockTimes = 0;
+                    Interlocked.Exchange(ref speedLockTimes, 0);
                 }
 
                 currentSpeed = _speed;
@@ -775,6 +911,30 @@ namespace HyperDownloadManager.ViewModels.Download
                 this.model.NotifySectionsChanged();
             }
             catch { }
+        }
+        private async Task RestartStalledDownloadAsync(long expectedGen)
+        {
+            try
+            {
+                if (stopRequested || Interlocked.Read(ref sessionGeneration) != expectedGen)
+                    return;
+
+                await this.StopAsync();
+                // StopAsync increments sessionGeneration by 1; if another StopAsync or StartAsync ran concurrently,
+                // sessionGeneration will differ from expectedGen + 1.
+                if (Interlocked.Read(ref sessionGeneration) == expectedGen + 1 && !this.model.IsCompleted)
+                {
+                    await this.StartAsync(true);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"Stall recovery error: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref stallRestartInProgress, 0);
+            }
         }
         #endregion
 

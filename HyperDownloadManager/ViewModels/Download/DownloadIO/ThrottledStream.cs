@@ -74,7 +74,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
         }
         protected void Throttle(int bytes)
         {
-            if (throttle)
+            if (throttle && !Disposed && !cancellationTokenSource.IsCancellationRequested)
             {
                 processed += bytes;
                 var targetTime = TimeSpan.FromSeconds((double)processed / maxBytesPerSecond);
@@ -88,6 +88,22 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                         waitHandle.WaitOne();
                     }
                 }
+            }
+        }
+
+        protected async ValueTask ThrottleAsync(int bytes, CancellationToken cancellationToken)
+        {
+            if (!throttle || Disposed)
+                return;
+
+            processed += bytes;
+            var targetTime = TimeSpan.FromSeconds((double)processed / maxBytesPerSecond);
+            var actualTime = stopwatch.Elapsed;
+            var sleep = targetTime - actualTime;
+            if (sleep > TimeSpan.Zero)
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cancellationTokenSource.Token);
+                await Task.Delay(sleep, linked.Token).ConfigureAwait(false);
             }
         }
         public void Terminate()
@@ -149,17 +165,27 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
         }
         public override void Close()
         {
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
             if (!Disposed)
             {
                 Disposed = true;
-                cancellationTokenSource.Cancel();
-                try
+                try { cancellationTokenSource.Cancel(); } catch { }
+                if (disposing)
                 {
-                    parent?.Flush();
-                    parent?.Close();
+                    try
+                    {
+                        parent?.Flush();
+                        parent?.Close();
+                    }
+                    catch { }
                 }
-                catch { }
             }
+            base.Dispose(disposing);
         }
 
         public override long Seek(long offset, SeekOrigin origin)
@@ -186,6 +212,29 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     _onMaxFile(this, new StreamEventArgs(0, parent.Length));
                 }
             }
+        }
+
+        public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            await WriteAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await ThrottleAsync(buffer.Length, cancellationToken).ConfigureAwait(false);
+            if (Length <= maxFileSize || !checkFileSize)
+            {
+                await parent.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                _onMaxFile?.Invoke(this, new StreamEventArgs(0, parent.Length));
+            }
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            return parent.FlushAsync(cancellationToken);
         }
     }
 }

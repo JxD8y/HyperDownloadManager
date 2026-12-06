@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using HyperDownloadManager.ViewModels.Proxy;
@@ -13,10 +14,23 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         Error
     }
 
+    public enum SectionDownloadFailureKind
+    {
+        None,
+        Cancelled,
+        RangeIgnored,
+        RemoteFileChanged,
+        HttpStatus,
+        StreamTruncated,
+        NetworkOrIo
+    }
+
     public sealed record SectionDownloadResult(
         SectionDownloadStatus Status,
         long BytesWritten,
-        string? ErrorMessage = null);
+        string? ErrorMessage = null,
+        SectionDownloadFailureKind FailureKind = SectionDownloadFailureKind.None,
+        HttpStatusCode? HttpStatusCode = null);
 
     public interface IDownloadCore
     {

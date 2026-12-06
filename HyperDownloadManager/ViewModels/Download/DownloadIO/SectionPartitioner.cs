@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 {
-    public sealed record SectionSourceSlice(string SourcePath, long ByteCount);
+    public sealed record SectionSourceSlice(string SourcePath, long ByteCount, long SourceOffset = 0);
 
     public sealed class SectionRepartitionResult
     {
@@ -124,18 +124,19 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                         continue;
                     }
 
-                    // Only keep exact contiguous prefix starting at section.StartOffset
-                    long usedBytes = runEnd - section.StartOffset + 1;
-                    var slice = new SectionSourceSlice(section.PartFilePath, usedBytes);
+                    // Only keep exact contiguous non-overlapping bytes from [clampedStart .. runEnd]
+                    long sourceOffset = clampedStart - section.StartOffset;
+                    long usedBytes = runEnd - clampedStart + 1;
+                    var slice = new SectionSourceSlice(section.PartFilePath, usedBytes, sourceOffset);
 
-                    if (runs.Count > 0 && runs[^1].End + 1 == section.StartOffset)
+                    if (runs.Count > 0 && runs[^1].End + 1 == clampedStart)
                     {
                         runs[^1].End = runEnd;
                         runs[^1].Sources.Add(slice);
                     }
                     else
                     {
-                        var run = new DownloadedRun { Start = section.StartOffset, End = runEnd };
+                        var run = new DownloadedRun { Start = clampedStart, End = runEnd };
                         run.Sources.Add(slice);
                         runs.Add(run);
                     }
@@ -185,7 +186,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             // A downloaded run that has an un-downloaded gap immediately after it (run.End + 1 == gap.Start)
             // merges directly as the already-downloaded prefix of the first section covering that gap!
             var runBeforeGap = new Dictionary<int, DownloadedRun>();
-            DownloadedRun? trailingCompletedRun = null;
+            var trailingCompletedRuns = new List<DownloadedRun>();
 
             foreach (DownloadedRun run in runs)
             {
@@ -198,14 +199,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 {
                     // Trailing completed block at the very end of the file (run.End == totalFileSize - 1)
                     // has no un-downloaded gap after it.
-                    trailingCompletedRun = run;
+                    trailingCompletedRuns.Add(run);
                 }
             }
 
-            int activeBudget = trailingCompletedRun != null && targetConnections > 1
-                ? targetConnections - 1
-                : targetConnections;
-
+            int activeBudget = targetConnections;
             long totalRemaining = gaps.Sum(g => g.Length);
             int targetActiveSections = (int)Math.Min(activeBudget, totalRemaining);
             int[] slotsPerGap = AllocateSlots(gaps, targetActiveSections);
@@ -233,18 +231,18 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 nextIndex += split.Count;
             }
 
-            if (trailingCompletedRun != null)
+            foreach (DownloadedRun tailRun in trailingCompletedRuns)
             {
-                int tailIdx = nextIndex;
+                int tailIdx = nextIndex++;
                 result.Sections.Add(new DownloadSection
                 {
                     Index = tailIdx,
-                    StartOffset = trailingCompletedRun.Start,
-                    EndOffset = trailingCompletedRun.End,
-                    DownloadedBytes = trailingCompletedRun.Length,
+                    StartOffset = tailRun.Start,
+                    EndOffset = tailRun.End,
+                    DownloadedBytes = tailRun.Length,
                     PartFilePath = partPathResolver(tailIdx)
                 });
-                result.MergeSourcesBySectionIndex[tailIdx] = new List<SectionSourceSlice>(trailingCompletedRun.Sources);
+                result.MergeSourcesBySectionIndex[tailIdx] = new List<SectionSourceSlice>(tailRun.Sources);
             }
 
             return result;
@@ -271,10 +269,19 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             if (sections == null || sections.Count == 0 || totalFileSize <= 0)
                 return false;
 
+            var seenIndices = new HashSet<int>();
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             long expectedStart = 0;
             foreach (DownloadSection section in sections.OrderBy(s => s.StartOffset))
             {
                 if (section.StartOffset != expectedStart || section.EndOffset < section.StartOffset)
+                    return false;
+
+                if (!seenIndices.Add(section.Index))
+                    return false;
+
+                if (string.IsNullOrWhiteSpace(section.PartFilePath) || !seenPaths.Add(section.PartFilePath))
                     return false;
 
                 expectedStart = section.EndOffset + 1;

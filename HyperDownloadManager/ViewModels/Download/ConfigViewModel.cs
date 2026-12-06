@@ -109,17 +109,28 @@ namespace HyperDownloadManager.ViewModels.Download
         public long SpeedLimit { get { return speedLimit; } set { speedLimit = value; OnPropertyChanged(); } }
         public uint GetMinimumAllowedConnections()
         {
-            if (this.model != null && !this.model.ResumeSupport && (this.model.PartitionedConnections > 0 || this.model.Sections.Count > 0))
+            if (this.model == null || !this.model.ResumeSupport)
                 return MinConnectionsLimit;
 
-            uint min = MinConnectionsLimit;
-            if (this.model != null && (this.model.PartitionedConnections > 0 || this.model.Sections.Count > 0))
+            long fileSize = this.model.FileSize.OriginData;
+            uint maxAllowedForSize = fileSize > 0
+                ? (uint)Math.Clamp(fileSize, MinConnectionsLimit, MaxConnectionsLimit)
+                : MaxConnectionsLimit;
+
+            bool hasDownloadedBytes;
+            uint activeSections;
+            lock (this.model.SectionsLock)
             {
-                uint activeSections = (uint)this.model.Sections.Count(s => !s.IsCompleted);
-                min = Math.Max(min, Math.Max((uint)this.model.PartitionedConnections, activeSections));
-                min = Math.Max(min, this.connections);
+                hasDownloadedBytes = this.model.Sections.Any(s => s.DownloadedBytes > 0) ||
+                                     this.model.DownloadedSize.OriginData > 0;
+                activeSections = (uint)this.model.Sections.Count(s => !s.IsCompleted);
             }
-            return Math.Min(min, MaxConnectionsLimit);
+
+            if (!hasDownloadedBytes)
+                return MinConnectionsLimit;
+
+            uint min = Math.Max(MinConnectionsLimit, activeSections);
+            return Math.Min(min, maxAllowedForSize);
         }
 
         public uint Connections

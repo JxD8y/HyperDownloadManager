@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -33,6 +33,7 @@ namespace HyperDownloadManager.Utils
             {
                 if (!Observing)
                 {
+                    Observing = true;
                     ConnectionCheckerCancellationToken = new CancellationTokenSource();
                     await Task.Run(async () =>
                     {
@@ -54,7 +55,6 @@ namespace HyperDownloadManager.Utils
                             await Task.Delay(3000);
                         }
                     });
-                    Observing = true;
                 }
             }
         }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -8,6 +8,11 @@ using LiteDB;
 
 namespace HyperDownloadManager.Repository
 {
+    internal static class LitedbSync
+    {
+        public static readonly object DbLock = new object();
+    }
+
     public static class LitedbRepo<T>
     {
         public const string DownloadsColName = "Downloads";
@@ -16,73 +21,72 @@ namespace HyperDownloadManager.Repository
         public const string NetSettingsColName = "NetSettings";
         public const string GeneralSettingsColName = "GeneralSettings";
 
-        static LiteDatabase? db;
-        static LiteCollection<T>? coll;
-        static bool Connected = false;
-        private static void Connect(string Collection)
+        private static string GetDbPath()
         {
-            string path = System.IO.Path.Combine(PathManager.GetPathDirectoryInfo("DataBase"), "DeepDownloads.db");
-            db = new LiteDatabase(path);
-            coll = (LiteCollection<T>)db.GetCollection<T>(Collection);
-            Connected = true;
-        }
-
-
-        private static void Disconnect()
-        {
-            if (Connected)
-            {
-                db.Dispose();
-                coll = null;
-                Connected = false;
-            }
+            return System.IO.Path.Combine(PathManager.GetPathDirectoryInfo("DataBase"), "DeepDownloads.db");
         }
 
         public static BsonValue? Add(T entity, string ColName)
         {
-            lock (entity)
+            if (entity == null)
+                throw new ArgumentNullException(nameof(entity));
+
+            lock (LitedbSync.DbLock)
             {
-                Connect(ColName);
+                using var db = new LiteDatabase(GetDbPath());
+                var coll = db.GetCollection<T>(ColName);
                 coll.EnsureIndex("id");
-                var bsv = coll.Insert(entity);
-                Disconnect();
-                return bsv;
+                return coll.Insert(entity);
             }
         }
+
         public static List<T> Get(string ColName)
         {
-            Connect(ColName);
-            var result = coll.FindAll().ToList<T>();
-            Disconnect();
-            return result;
+            lock (LitedbSync.DbLock)
+            {
+                using var db = new LiteDatabase(GetDbPath());
+                var coll = db.GetCollection<T>(ColName);
+                return coll.FindAll().ToList();
+            }
         }
 
         public static T? Get(string ColName, int id)
         {
-            Connect(ColName);
-            var result = coll.FindById(id);
-            Disconnect();
-            return result;
+            lock (LitedbSync.DbLock)
+            {
+                using var db = new LiteDatabase(GetDbPath());
+                var coll = db.GetCollection<T>(ColName);
+                return coll.FindById(id);
+            }
         }
 
         public static void Remove(BsonValue id, string ColName)
         {
-            Connect(ColName);
-            coll.Delete(id);
-            Disconnect();
+            lock (LitedbSync.DbLock)
+            {
+                using var db = new LiteDatabase(GetDbPath());
+                var coll = db.GetCollection<T>(ColName);
+                coll.Delete(id);
+            }
         }
+
         public static void RemoveAll(string ColName)
         {
-            Connect(ColName);
-            db.DropCollection(ColName);
-            Disconnect();
+            lock (LitedbSync.DbLock)
+            {
+                using var db = new LiteDatabase(GetDbPath());
+                db.DropCollection(ColName);
+            }
         }
 
         public static void Update(BsonValue id, T entity, string ColName)
         {
-            Connect(ColName);
-            coll.Update(id, entity);
-            Disconnect();
+            lock (LitedbSync.DbLock)
+            {
+                using var db = new LiteDatabase(GetDbPath());
+                var coll = db.GetCollection<T>(ColName);
+                coll.Update(id, entity);
+            }
         }
     }
 }

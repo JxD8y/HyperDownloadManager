@@ -147,6 +147,9 @@ namespace HyperDownloadManager.ViewModels.Download
         #region Network
         bool _resumable = false;
         public bool ResumeSupport { get { return _resumable; } set { _resumable = value; OnPropertyChanged(); } }
+        public string? ETag { get; set; }
+        public DateTimeOffset? LastModified { get; set; }
+        public bool HasKnownSize { get; set; }
         string _url = "";
         public string CurrentUrl
         {
@@ -172,6 +175,9 @@ namespace HyperDownloadManager.ViewModels.Download
         #endregion
 
         #region FilePath & Sections
+        [BsonIgnore]
+        public object SectionsLock { get; } = new object();
+
         public List<DownloadSection> Sections { get; set; } = new List<DownloadSection>();
         public int PartitionedConnections { get; set; } = 0;
 
@@ -184,12 +190,12 @@ namespace HyperDownloadManager.ViewModels.Download
 
         public List<DownloadSection> GetSectionsSnapshot()
         {
-            var raw = Sections;
-            if (raw == null || raw.Count == 0)
-                return new List<DownloadSection>();
-
-            lock (raw)
+            lock (SectionsLock)
             {
+                var raw = Sections;
+                if (raw == null || raw.Count == 0)
+                    return new List<DownloadSection>();
+
                 return raw
                     .OrderBy(s => s.StartOffset)
                     .Select(s => new DownloadSection
@@ -202,6 +208,24 @@ namespace HyperDownloadManager.ViewModels.Download
                         IsActive = s.IsActive
                     })
                     .ToList();
+            }
+        }
+
+        public void ReplaceSections(List<DownloadSection> newSections, int partitionedConnections)
+        {
+            lock (SectionsLock)
+            {
+                Sections = newSections ?? new List<DownloadSection>();
+                PartitionedConnections = partitionedConnections;
+            }
+        }
+
+        public void ClearSections()
+        {
+            lock (SectionsLock)
+            {
+                Sections.Clear();
+                PartitionedConnections = 0;
             }
         }
 
@@ -232,12 +256,22 @@ namespace HyperDownloadManager.ViewModels.Download
         [BsonIgnore]
         public string? CurrentSaveFileDirectory { get { return _saveDirectory; } set { _saveDirectory = value; OnPropertyChanged(); } }
 
-        public string? GetTempFolderPath()
+        public const string TempPartsFolderSuffix = ".hdmParts";
+
+        public string? GetLegacyTempFolderPath()
         {
             if (string.IsNullOrWhiteSpace(CurrentSaveFileDirectory) || string.IsNullOrWhiteSpace(CurrentFileName))
                 return null;
 
             return Path.Combine(CurrentSaveFileDirectory, CurrentFileName);
+        }
+
+        public string? GetTempFolderPath()
+        {
+            if (string.IsNullOrWhiteSpace(CurrentSaveFileDirectory) || string.IsNullOrWhiteSpace(CurrentFileName))
+                return null;
+
+            return Path.Combine(CurrentSaveFileDirectory, CurrentFileName + TempPartsFolderSuffix);
         }
         #endregion
 

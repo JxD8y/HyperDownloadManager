@@ -21,40 +21,35 @@ namespace HyperDownloadManager.Utils
     public static class IOUtility
     {
         private static readonly object StreamsLock = new object();
+        private static int nextStreamId = 0;
         public static Dictionary<int, ThrottledStream> Streams = new Dictionary<int, ThrottledStream>();
         public const int MaxStreamCount = 10000;
         public const string TempExtension = "hdmTemp";
         public static ThrottledStream? CreateStream(string filePath, long maxBytePreSecond, long maxFileSize, FileMode fileMode)
         {
-            try
-            {
-                string? dir = Path.GetDirectoryName(filePath);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
+            string? dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
 
-                Stream stream = new FileStream(
-                    filePath,
-                    fileMode,
-                    System.IO.FileAccess.ReadWrite,
-                    FileShare.Read,
-                    bufferSize: 65536,
-                    options: FileOptions.SequentialScan);
-                ThrottledStream throttledStream = new ThrottledStream(stream, maxBytePreSecond, maxFileSize, filePath);
-                lock (StreamsLock)
-                {
-                    int id;
-                    do
-                    {
-                        id = GlobalSupervisor.GetRandom(MaxStreamCount);
-                    } while (Streams.ContainsKey(id));
-                    Streams.Add(id, throttledStream);
-                }
-                return throttledStream;
-            }
-            catch (FileNotFoundException)
+            Stream stream = new FileStream(
+                filePath,
+                fileMode,
+                System.IO.FileAccess.ReadWrite,
+                FileShare.Read,
+                bufferSize: 65536,
+                options: FileOptions.SequentialScan | FileOptions.Asynchronous);
+            ThrottledStream throttledStream = new ThrottledStream(stream, maxBytePreSecond, maxFileSize, filePath);
+            lock (StreamsLock)
             {
-                return CreateStream(filePath, maxBytePreSecond, maxFileSize, FileMode.OpenOrCreate);
+                int id;
+                do
+                {
+                    nextStreamId = (nextStreamId + 1) % MaxStreamCount;
+                    id = nextStreamId;
+                } while (Streams.ContainsKey(id));
+                Streams.Add(id, throttledStream);
             }
+            return throttledStream;
         }
         public static void CloseStream(int streamId)
         {

@@ -19,6 +19,9 @@ namespace HyperDownloadManager.ViewModels.Download
         public long Ping { get; set; }
         public string FileName { get; set; } = "";
         public string SaveDirectory { get; set; } = "";
+        public string? ETag { get; set; }
+        public DateTimeOffset? LastModified { get; set; }
+        public bool HasKnownSize { get; set; }
         public DownloadUriInfo() { }
         public DownloadUriInfo(bool resumable,UnitValue size,Uri? url,BitmapSource? icon)
         {

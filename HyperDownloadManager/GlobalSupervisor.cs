@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using HyperDownloadManager.Dialogs;
@@ -41,10 +41,9 @@ namespace HyperDownloadManager
         public static NetworkSettingsView NetworkSettingPage { get; set; } = new NetworkSettingsView(NetworkSettingsViewModel);
         public static ThemeSettingsView ThemeSettingsPage { get; set; } = new ThemeSettingsView(ThemeSettingsViewModel);
 
-        private static Random Random = new Random();
         public static int GetRandom(int max, int min = 0)
         {
-            return Random.Next(min, max);
+            return Random.Shared.Next(min, max);
         }
         public static void InitializeApplicationContent()
         {

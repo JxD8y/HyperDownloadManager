@@ -61,6 +61,8 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 
             if (effectiveProxy is not null)
                 httpDownloadCore.TunnelBy(effectiveProxy);
+            else if (configProxy is not null)
+                httpDownloadCore.TunnelBy(configProxy);
         }
         public static Dictionary<string, string>? ParseHeaders(params string[] headers)
         {
