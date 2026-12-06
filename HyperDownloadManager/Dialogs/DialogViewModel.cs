@@ -1,7 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,18 +15,22 @@ namespace HyperDownloadManager.Dialogs
         public bool? OnTopDialog { get; set; }
         public DialogBox? Dialog { get; set; }
         public MessageBoxStatus messageBoxStatus { get; set; } = MessageBoxStatus.NONE;
+
         public DialogViewModel() { }
+
         public DialogViewModel(string title, Page dialogContent)
         {
             Title = title;
             DialogContent = dialogContent;
         }
+
         public DialogViewModel(Page dialogContent, DialogMode dm)
         {
             Title = "";
             DialogContent = dialogContent;
             DialogMode = dm;
         }
+
         public DialogViewModel(string title, Page dialogContent, float dialogHeight, float dialogWidth, bool onTopDialog)
         {
             Title = title;
@@ -39,20 +39,23 @@ namespace HyperDownloadManager.Dialogs
             DialogWidth = dialogWidth;
             OnTopDialog = onTopDialog;
         }
+
         public async Task<MessageBoxStatus?> Show()
         {
-
             if (DialogContent != null)
             {
                 if (DialogMode == DialogMode.Window)
                 {
-                    GlobalSupervisor.MainWindow.Dispatcher.Invoke(() =>
+                    GlobalSupervisor.MainWindow?.Dispatcher.Invoke(() =>
                     {
-                        if (Title == null)
+                        if (string.IsNullOrEmpty(Title))
                             Title = "Message";
                         DialogBox dbx = new DialogBox(Title);
-                        dbx.Width = DialogContent.MaxWidth + 5;
-                        dbx.Height = DialogContent.MaxHeight + 10;
+                        if (!double.IsInfinity(DialogContent.MaxWidth) && !double.IsNaN(DialogContent.MaxWidth))
+                            dbx.MaxWidth = DialogContent.MaxWidth + 24;
+                        if (!double.IsInfinity(DialogContent.MaxHeight) && !double.IsNaN(DialogContent.MaxHeight))
+                            dbx.MaxHeight = DialogContent.MaxHeight + 48;
+                        dbx.SizeToContent = SizeToContent.WidthAndHeight;
                         dbx.Title = this.Title;
                         this.Dialog = dbx;
                         dbx.Mainframe.Content = DialogContent;
@@ -61,19 +64,20 @@ namespace HyperDownloadManager.Dialogs
                 }
                 else
                 {
-                    GlobalSupervisor.MainWindow.Dispatcher.Invoke(() =>
+                    GlobalSupervisor.MainWindow?.Dispatcher.Invoke(() =>
                     {
                         GlobalSupervisor.MainWindow.ShowDialog(DialogContent);
                     });
                     while (this.messageBoxStatus == MessageBoxStatus.NONE)
                     {
-                        await Task.Delay(1000);
+                        await Task.Delay(250);
                     }
                 }
             }
 
             return this.messageBoxStatus;
         }
+
         public void Close(MessageBoxStatus state = MessageBoxStatus.OK)
         {
             if (DialogMode == DialogMode.Window)
@@ -82,10 +86,9 @@ namespace HyperDownloadManager.Dialogs
             }
             else
             {
-                GlobalSupervisor.MainWindow.CloseDialog();
+                GlobalSupervisor.MainWindow?.CloseDialog();
             }
             this.messageBoxStatus = state;
         }
-    
     }
 }

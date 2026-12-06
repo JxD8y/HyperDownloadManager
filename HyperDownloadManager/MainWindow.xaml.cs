@@ -1,15 +1,6 @@
-﻿using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
-using ControlzEx.Standard;
-using ControlzEx.Theming;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.DownloadDialog;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
@@ -17,23 +8,25 @@ using HyperDownloadManager.Log;
 using HyperDownloadManager.Utils;
 using HyperDownloadManager.ViewModels.Download;
 using HyperDownloadManager.ViewModels.Download.Container;
-using MahApps.Metro.Controls;
 
 namespace HyperDownloadManager
 {
     /// <summary>
     /// Interaction logic for MainWindow.xaml
     /// </summary>
-    public partial class MainWindow : MetroWindow
+    public partial class MainWindow : Window
     {
         ContainerViewModel? containerView;
         public MainWindow()
         {
             InitializeComponent();
+            DwmHelper.Attach(this);
+
             LogManager.OnLogAdd += LogManager_OnLogAdd;
             GlobalSupervisor.MainWindow = this;
-            ThemeManager.Current.ChangeTheme(System.Windows.Application.Current, GlobalSupervisor.ThemeSettingsViewModel.CurrentTheme);
+            GlobalSupervisor.ThemeSettingsViewModel?.ApplyTheme();
             this.mainFrame.Content = GlobalSupervisor.DownloadPage;
+
             if (!GlobalSupervisor.UnderDebug)
             {
                 if (GlobalSupervisor.GeneralSettingsViewModel.RunInBack)
@@ -45,19 +38,20 @@ namespace HyperDownloadManager
                     HDMNotifyIcon.Visibility = Visibility.Collapsed;
                 }
             }
+
             NetworkUtility.OnNetworkConnectivityChanged += NetworkWatchDog_OnNetworkConnectivityChanged;
             NetworkUtility.StartNetworkConnectivityObservation();
             this.DataContext = GlobalSupervisor.MainViewModel;
             this.Topmost = GlobalSupervisor.GeneralSettingsViewModel.TopMost;
             this.AllowDrop = GlobalSupervisor.GeneralSettingsViewModel.AllowDrag;
-
         }
 
         private void LogManager_OnLogAdd(LogViewModel lvm)
         {
-            if(GlobalSupervisor.GeneralSettingsViewModel.LogInMain)
+            if (GlobalSupervisor.GeneralSettingsViewModel.LogInMain)
                 this.Dispatcher.Invoke(() => { LastLoglabel.Content = $"{lvm.AccureTime}: {lvm.Log}"; });
         }
+
         #region NotifyIcon
         private void HDMNotifyIcon_TrayMouseDoubleClick(object sender, RoutedEventArgs e)
         {
@@ -99,15 +93,16 @@ namespace HyperDownloadManager
 
             this.Show();
 
-            if(NonResume != "")
+            if (NonResume != "")
             {
                 MessageBoxStatus? result = await DialogManager.ShowMessageBox($"these downloads cannot be resumed again: {NonResume}\nAre you sure to close the application?", Dialogs.MessageBoxDialog.MessageLevel.Warning, Dialogs.MessageBoxDialog.ButtonOrder.YESNO, true);
-                if(result != null && result == MessageBoxStatus.YES)
+                if (result != null && result == MessageBoxStatus.YES)
                 {
                     System.Windows.Application.Current.Shutdown(0);
                 }
             }
-            else if(running){
+            else if (running)
+            {
                 MessageBoxStatus? result = await DialogManager.ShowMessageBox("There are some downloads running\nare you sure to close the application?", Dialogs.MessageBoxDialog.MessageLevel.Warning, Dialogs.MessageBoxDialog.ButtonOrder.YESNO, true);
                 if (result != null && result == MessageBoxStatus.YES)
                 {
@@ -144,6 +139,7 @@ namespace HyperDownloadManager
                 }
             }
         }
+
         private void NetworkWatchDog_OnNetworkConnectivityChanged(object? sender, bool e)
         {
             if (GlobalSupervisor.GeneralSettingsViewModel.NotifyOnState)
@@ -158,35 +154,37 @@ namespace HyperDownloadManager
             }
         }
         #endregion
+
         public void ShowDialog(Page? Dialog)
         {
             if (Dialog != null)
             {
                 ItemContainer.Visibility = Visibility.Visible;
                 mainframelayer.Visibility = Visibility.Visible;
-                mainFrame.Opacity = 0.5;
+                mainFrame.Opacity = 0.45;
                 mainFrame.IsEnabled = false;
                 ItemContainer.Content = Dialog;
             }
         }
+
         public void CloseDialog()
         {
             CloseDialog(this, null);
         }
-        public void CloseDialog(object sender, MouseButtonEventArgs e)
+
+        public void CloseDialog(object sender, MouseButtonEventArgs? e)
         {
             ItemContainer.Visibility = Visibility.Collapsed;
             mainframelayer.Visibility = Visibility.Collapsed;
             mainFrame.Opacity = 1;
             mainFrame.IsEnabled = true;
         }
+
         private void InfoMenuItem_Click(object sender, RoutedEventArgs e)
         {
-
             if (sender is MenuItem menu)
             {
-                string name = menu.Name;
-                switch (name)
+                switch (menu.Name)
                 {
                     case "SettingMenuItem":
                         ShowDialog(GlobalSupervisor.SettingsPage);
@@ -200,9 +198,30 @@ namespace HyperDownloadManager
                 }
             }
         }
+
+        private void QuickNavButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn)
+            {
+                switch (btn.Name)
+                {
+                    case "QuickSettingsButton":
+                        ShowDialog(GlobalSupervisor.SettingsPage);
+                        break;
+                    case "QuickLogsButton":
+                        ShowDialog(GlobalSupervisor.LogPage);
+                        break;
+                    case "QuickInfoButton":
+                        ShowDialog(GlobalSupervisor.InfoPage);
+                        break;
+                }
+            }
+        }
+
         #region DragDrop
         bool prevIsEmpty = false;
-        private void MetroWindow_DragEnter(object sender, System.Windows.DragEventArgs e)
+
+        private void Window_DragEnter(object sender, DragEventArgs e)
         {
             containerView = ContainerManager.CurrentContainer;
             if (containerView != null)
@@ -214,7 +233,7 @@ namespace HyperDownloadManager
                     {
                         if (ContainerManager.CurrentContainer != null)
                             ContainerManager.CurrentContainer.IsEmpty = false;
-                        e.Effects = System.Windows.DragDropEffects.Link;
+                        e.Effects = DragDropEffects.Link;
                         DragNotifier.Visibility = Visibility.Visible;
                         this.dragContainerName.Content = containerView.Name;
                     }
@@ -222,7 +241,7 @@ namespace HyperDownloadManager
             }
         }
 
-        private void MetroWindow_Drop(object sender, System.Windows.DragEventArgs e)
+        private void Window_Drop(object sender, DragEventArgs e)
         {
             if (GlobalSupervisor.GeneralSettingsViewModel.AllowDrag && containerView != null && mainFrame.IsEnabled)
             {
@@ -230,31 +249,31 @@ namespace HyperDownloadManager
                 {
                     if (ContainerManager.CurrentContainer != null)
                         ContainerManager.CurrentContainer.IsEmpty = prevIsEmpty;
-                    e.Effects = System.Windows.DragDropEffects.Link;
+                    e.Effects = DragDropEffects.Link;
                     string Url = (string)e.Data.GetData(typeof(string));
                     DragNotifier.Visibility = Visibility.Collapsed;
-                    if(NetworkUtility.isUrl(Url))
-                        DialogManager.ShowDialog("New Download", new NewDownloadDialog(Url,containerView));
+                    if (NetworkUtility.isUrl(Url))
+                        DialogManager.ShowDialog("New Download", new NewDownloadDialog(Url, containerView));
                 }
             }
         }
 
-        private void MetroWindow_DragLeave(object sender, System.Windows.DragEventArgs e)
+        private void Window_DragLeave(object sender, DragEventArgs e)
         {
             if (GlobalSupervisor.GeneralSettingsViewModel.AllowDrag && mainFrame.IsEnabled)
             {
-                if (sender is MetroWindow)
+                if (sender is Window)
                 {
                     if (ContainerManager.CurrentContainer != null)
                         ContainerManager.CurrentContainer.IsEmpty = prevIsEmpty;
-                    e.Effects = System.Windows.DragDropEffects.None;
+                    e.Effects = DragDropEffects.None;
                     DragNotifier.Visibility = Visibility.Collapsed;
                 }
             }
         }
         #endregion
 
-        private async void MetroWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
+        private async void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             if (!GlobalSupervisor.GeneralSettingsViewModel.RunInBack)
             {
@@ -293,7 +312,7 @@ namespace HyperDownloadManager
                 }
                 e.Cancel = true;
             }
-            else if(this.HDMNotifyIcon.Visibility != Visibility.Collapsed)
+            else if (this.HDMNotifyIcon.Visibility != Visibility.Collapsed)
             {
                 this.Hide();
                 e.Cancel = true;

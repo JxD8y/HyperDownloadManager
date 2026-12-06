@@ -1,214 +1,361 @@
-﻿<Page x:Class="HyperDownloadManager.Dialogs.DownloadDialog.NewDownloadDialog"
+<Page x:Class="HyperDownloadManager.Dialogs.DownloadDialog.NewDownloadDialog"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-      xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:local="HyperDownloadManager.Dialogs.DowloadDialog"
       xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
       xmlns:xceed="http://schemas.xceed.com/wpf/xaml/toolkit"
       xmlns:HDMControls="clr-namespace:HyperDownloadManager.Styles.Controls.CustomControls"
       mc:Ignorable="d"
-      d:DesignHeight="210" d:DesignWidth="460"
-      Title="NewDownload" MaxHeight="210">
+      Width="500" MaxHeight="560"
+      Title="NewDownload" Background="Transparent">
 
-    <Border Padding="5" Focusable="True" FocusVisualStyle="{x:Null}" Background="{DynamicResource BackgroundBrush}" CornerRadius="15" BorderThickness="1" BorderBrush="{DynamicResource ObsoleteBrush}" HDMControls:LostFocusParentClick.Enabled="True">
+    <Border Padding="16"
+            Focusable="True"
+            FocusVisualStyle="{x:Null}"
+            Style="{DynamicResource CardBorder}"
+            HDMControls:LostFocusParentClick.Enabled="True">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition/>
-                <RowDefinition Height="40"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Border x:Name="alertbox" Focusable="True" HDMControls:LostFocusParentClick.Enabled="True" Visibility="Collapsed" FocusVisualStyle="{x:Null}" Height="40" Margin="40 0 40 0" CornerRadius="3" Opacity="0" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" Panel.ZIndex="1" Grid.RowSpan="2">
+
+            <!-- Header -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0">
+                        <xico:PackIconMaterial Kind="CloudDownloadOutline" Width="17" Height="17" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="New Download" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close">
+                    <xico:PackIconMaterial Kind="Close" Width="16" Height="16" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                </Label>
+            </Grid>
+
+            <!-- Toast Alert -->
+            <Border x:Name="alertbox"
+                    Focusable="True"
+                    HDMControls:LostFocusParentClick.Enabled="True"
+                    Visibility="Collapsed"
+                    FocusVisualStyle="{x:Null}"
+                    MinHeight="40"
+                    Padding="14,8"
+                    Margin="20,0"
+                    CornerRadius="10"
+                    Opacity="0"
+                    Background="{DynamicResource BoxBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Panel.ZIndex="10"
+                    Grid.RowSpan="3">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.35" Color="Black"/>
+                </Border.Effect>
                 <StackPanel Orientation="Horizontal">
-                    <Label Content="{xico:Material Kind=Information}" x:Name="infoicon" Visibility="Visible" Foreground="RoyalBlue"/>
-                    <Label Content="{xico:Material Kind=Alert}" Visibility="{Binding ElementName=infoicon,Path=Visibility,Converter={StaticResource ReverseVisiblity}}" Foreground="Orange"/>
-                    <TextBlock Text="Information" x:Name="alertText"/>
+                    <xico:PackIconMaterial Kind="InformationOutline" x:Name="infoicon" Width="18" Height="18" Visibility="Visible" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <xico:PackIconMaterial Kind="AlertOutline" Width="18" Height="18" Visibility="{Binding ElementName=infoicon, Path=Visibility, Converter={StaticResource ReverseVisiblity}}" Foreground="{DynamicResource WarningBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Information" x:Name="alertText" FontSize="13" FontWeight="SemiBold"/>
                 </StackPanel>
             </Border>
-            <StackPanel Orientation="Vertical" Grid.Row="0" Margin="0 2 0 0">
-                <StackPanel Visibility="{Binding ElementName=multiDownloadGrid,Path=Visibility,Converter={StaticResource ReverseVisiblity}}" x:Name="topinfostack" Orientation="Horizontal" Margin="0 5 0 0" >
-                    <HDMControls:Spiner Width="20" Height="20" x:Name="LoadingSpiner" Visibility="{Binding ElementName=FileIcon,Path=Visibility,Converter={StaticResource ReverseVisiblity}}" Margin="10 0 10 0"/>
-                    <Image x:Name="FileIcon" Visibility="Visible"  Width="35" Height="35" Margin="10 0 10 0"/>
-                    <Label Content="" x:Name="filename" Foreground="{DynamicResource ForegroundBrush}" MaxWidth="250"/>
-                    <Label Foreground="{DynamicResource ForegroundBrush}" x:Name="filesize" Margin="2 0 0 0" VerticalAlignment="Center" FontFamily="Bahnschrift" FontSize="14"/>
-                    <Label Foreground="{DynamicResource ForegroundBrush}" x:Name="fileszunit" Margin="2 0 0 0" VerticalAlignment="Center" FontFamily="Bahnschrift" FontSize="14"/>
-                    <StackPanel.ToolTip>
+
+            <!-- Content -->
+            <StackPanel Orientation="Vertical" Grid.Row="1">
+                <!-- Detected File Preview Bar -->
+                <Border Visibility="{Binding ElementName=multiDownloadGrid, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
+                        x:Name="topinfostack"
+                        CornerRadius="10"
+                        Background="{DynamicResource SecondaryBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        Padding="10,8"
+                        Margin="0,0,0,10">
+                    <Border.ToolTip>
                         <ToolTip>
-                            <StackPanel Orientation="Horizontal" Margin="0 10 0 0">
-                                <Label Content="{xico:Material Kind=Refresh}" />
-                                <Label Content="Resume Ability: "/>
-                                <Label Content="" x:Name="resumabil"/>
-                                <StackPanel Orientation="Horizontal" Margin="5 0 0 0">
-                                    <Label Content="0" Margin="0" Padding="0" x:Name="pinglabel"/>
-                                    <Label Content="ms" Margin="4 0 0 0" Padding="0" />
-                                </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <xico:PackIconMaterial Kind="Refresh" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Resume Support: "/>
+                                <Label Content="" x:Name="resumabil" Padding="0" FontWeight="SemiBold"/>
+                                <TextBlock Text="  •  " Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                <Label Content="0" Padding="0" x:Name="pinglabel" FontWeight="SemiBold"/>
+                                <TextBlock Text=" ms" Foreground="{DynamicResource MutedForegroundBrush}"/>
                             </StackPanel>
                         </ToolTip>
-                    </StackPanel.ToolTip>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0 10 0 0">
-                    <Label Content="{xico:Material Kind=Link}"/>
-                    <HDMControls:LabelTextBox Visibility="{Binding ElementName=multiDownloadGrid,Path=Visibility,Converter={StaticResource ReverseVisiblity}}" HelperContent="Url" Width="370" TextBoxBase.TextChanged="Link_TextChanged" PreviewKeyDown="Link_KeyDown" x:Name="Link"/>
-                    <Grid x:Name="multiDownloadGrid" Visibility="Collapsed">
-                        <Border AllowDrop="True" DragLeave="multiDownloadGrid_DragLeave" DragEnter="multiDownloadGrid_DragEnter" Drop="multiDownloadGrid_Drop" x:Name="DropMessage" Visibility="Collapsed" CornerRadius="3" Margin="10 0 10 0" Height="40" Background="{DynamicResource ObsoleteBrush}" Panel.ZIndex="1" Opacity="0.8">
+                    </Border.ToolTip>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="32" Height="32" CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,10,0">
+                            <Grid>
+                                <HDMControls:Spiner Width="18" Height="18" x:Name="LoadingSpiner" Visibility="{Binding ElementName=FileIcon, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"/>
+                                <Image x:Name="FileIcon" Visibility="Visible" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <Label Grid.Column="1" Content="Paste a download URL below to inspect file..." x:Name="filename" Foreground="{DynamicResource ForegroundBrush}" FontWeight="SemiBold" Padding="0" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <Label Foreground="{DynamicResource MutedForegroundBrush}" x:Name="filesize" Padding="0" FontFamily="{DynamicResource MonoFont}" FontSize="12.5"/>
+                            <Label Foreground="{DynamicResource MutedForegroundBrush}" x:Name="fileszunit" Padding="0" Margin="3,0,0,0" FontSize="12"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- URL / Multi-Link Input Row -->
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <HDMControls:LabelTextBox Grid.Column="0"
+                                              Visibility="{Binding ElementName=multiDownloadGrid, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
+                                              HelperContent="Download URL"
+                                              TextBoxBase.TextChanged="Link_TextChanged"
+                                              PreviewKeyDown="Link_KeyDown"
+                                              x:Name="Link"/>
+
+                    <Grid Grid.Column="0" x:Name="multiDownloadGrid" Visibility="Collapsed">
+                        <Border AllowDrop="True"
+                                DragLeave="multiDownloadGrid_DragLeave"
+                                DragEnter="multiDownloadGrid_DragEnter"
+                                Drop="multiDownloadGrid_Drop"
+                                x:Name="DropMessage"
+                                Visibility="Collapsed"
+                                CornerRadius="10"
+                                Margin="8"
+                                Height="44"
+                                Background="{DynamicResource BoxBrush}"
+                                BorderBrush="{DynamicResource PrimaryBrush}"
+                                BorderThickness="1.5"
+                                Panel.ZIndex="2">
                             <StackPanel VerticalAlignment="Center">
                                 <StackPanel x:Name="DropMessageText" Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <Label Content="{xico:Material Kind=Pin}" Foreground="{DynamicResource AccentBrush}"/>
-                                    <TextBlock Text="Drop the Link Here"/>
+                                    <xico:PackIconMaterial Kind="Pin" Width="16" Height="16" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Drop URL to Add" FontWeight="SemiBold"/>
                                 </StackPanel>
-                                <StackPanel Visibility="{Binding ElementName=DropMessageText,Path=Visibility,Converter={StaticResource ReverseVisiblity}}" Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <HDMControls:Spiner Width="20"  Height="20" Margin="10 0 10 0"/>
+                                <StackPanel Visibility="{Binding ElementName=DropMessageText, Path=Visibility, Converter={StaticResource ReverseVisiblity}}" Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <HDMControls:Spiner Width="20" Height="20"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                        <Border VerticalAlignment="Bottom" AllowDrop="True" DragLeave="multiDownloadGrid_DragLeave" DragEnter="multiDownloadGrid_DragEnter" Drop="multiDownloadGrid_Drop" Visibility="{Binding ElementName=multiDataDownloadGrid,Path=HasItems,Converter={StaticResource BooltoReverseVisiblity}}" CornerRadius="3" Margin="10 0 10 0" Height="40" Background="{DynamicResource ObsoleteBrush}" Panel.ZIndex="1" Opacity="0.8">
+                        <Border VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                AllowDrop="True"
+                                DragLeave="multiDownloadGrid_DragLeave"
+                                DragEnter="multiDownloadGrid_DragEnter"
+                                Drop="multiDownloadGrid_Drop"
+                                Visibility="{Binding ElementName=multiDataDownloadGrid, Path=HasItems, Converter={StaticResource BooltoReverseVisiblity}}"
+                                CornerRadius="8"
+                                Padding="14,8"
+                                Background="{DynamicResource SecondaryBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                Panel.ZIndex="1">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <Label Content="{xico:Material Kind=Group}" Foreground="{DynamicResource AccentBrush}"/>
-                                <TextBlock Text="Drag Link Here to get Start"/>
+                                <xico:PackIconMaterial Kind="LinkVariantPlus" Width="16" Height="16" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Drag &amp; drop links here" Foreground="{DynamicResource MutedForegroundBrush}"/>
                             </StackPanel>
                         </Border>
-                        <DataGrid BorderThickness="0" AllowDrop="True" DragLeave="multiDownloadGrid_DragLeave" DragEnter="multiDownloadGrid_DragEnter" Drop="multiDownloadGrid_Drop" Visibility="Visible" MaxHeight="200" Height="200" RowHeaderWidth="0" Width="370" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" GridLinesVisibility="All" HorizontalGridLinesBrush="{DynamicResource BorderBrush}" VerticalGridLinesBrush="{DynamicResource BorderBrush}" IsReadOnly="True" SelectionUnit="FullRow" Background="{DynamicResource BackgroundBrush}" CanUserAddRows="False" CanUserDeleteRows="False" AutoGenerateColumns="False" CanUserResizeRows="False" x:Name="multiDataDownloadGrid" SelectionMode="Single">
-
-                            <DataGrid.Resources>
-                                <ContextMenu x:Key="rowContextMenu">
-                                    <MenuItem x:Name="DeleteSelectedDownload" Click="DeleteSelectedDownload_Click">
-                                        <MenuItem.Header>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Label Content="{xico:Material Kind=Delete}" Foreground="IndianRed"/>
-                                                <TextBlock Text="Remove link"/>
-                                            </StackPanel>
-                                        </MenuItem.Header>
-                                    </MenuItem>
-                                </ContextMenu>
-                            </DataGrid.Resources>
-                            <DataGrid.RowStyle>
-                                <Style TargetType="DataGridRow">
-                                    <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-                                    <Setter Property="FontFamily" Value="Bahnschrift"/>
-                                    <Setter Property="BorderThickness" Value="0"/>
-                                    <Setter Property="ContextMenu" Value="{DynamicResource rowContextMenu}"/>
-                                </Style>
-                            </DataGrid.RowStyle>
-                            <DataGrid.CellStyle>
-                                <Style TargetType="DataGridCell">
-                                    <Setter Property="BorderThickness" Value="0"/>
-                                </Style>
-                            </DataGrid.CellStyle>
-                            <DataGrid.ColumnHeaderStyle>
-                                <Style TargetType="DataGridColumnHeader">
-                                    <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-                                    <Setter Property="FontFamily" Value="Bahnschrift"/>
-                                    <Setter Property="BorderThickness" Value="0,0,1,1"/>
-                                    <Setter Property="Margin" Value="2,0,0,0"/>
-                                    <Setter Property="BorderBrush" Value="{DynamicResource ObsoleteBrush}"/>
-                                </Style>
-                            </DataGrid.ColumnHeaderStyle>
-                            <DataGrid.Columns>
-                                <DataGridTemplateColumn Width="200">
-                                    <DataGridTemplateColumn.Header>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Label Content="{xico:Material Kind=File}"/>
-                                            <Label Content="FileName"/>
-                                        </StackPanel>
-                                    </DataGridTemplateColumn.Header>
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Image Source="{Binding Icon}" Width="25" Height="25" Margin="10 0 10 0"/>
-                                                <Label Content="{Binding FileName}" Foreground="{Binding Resumable,Converter={StaticResource BooltoBrush}}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Width="100">
-                                    <DataGridTemplateColumn.Header>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Label Content="{xico:Material Kind=FileCompare}"/>
-                                            <Label Content="File Size"/>
-                                        </StackPanel>
-                                    </DataGridTemplateColumn.Header>
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Label Content="{Binding Size.DataValue,Converter={StaticResource FloattoString}}"/>
-                                                <Label Content="{Binding Size.DataUnit}"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Width="80">
-                                    <DataGridTemplateColumn.Header>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Label Content="{xico:Material Kind=Antenna}"/>
-                                            <Label Content="Ping"/>
-                                        </StackPanel>
-                                    </DataGridTemplateColumn.Header>
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Label Content="{Binding Ping}"/>
-                                                <Label Content="ms"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
+                        <Border CornerRadius="10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" ClipToBounds="True">
+                            <DataGrid BorderThickness="0"
+                                      AllowDrop="True"
+                                      DragLeave="multiDownloadGrid_DragLeave"
+                                      DragEnter="multiDownloadGrid_DragEnter"
+                                      Drop="multiDownloadGrid_Drop"
+                                      Visibility="Visible"
+                                      MaxHeight="170"
+                                      Height="170"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto"
+                                      IsReadOnly="True"
+                                      SelectionUnit="FullRow"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      AutoGenerateColumns="False"
+                                      x:Name="multiDataDownloadGrid"
+                                      SelectionMode="Single">
+                                <DataGrid.Resources>
+                                    <ContextMenu x:Key="rowContextMenu">
+                                        <MenuItem x:Name="DeleteSelectedDownload" Click="DeleteSelectedDownload_Click">
+                                            <MenuItem.Header>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <xico:PackIconMaterial Kind="DeleteOutline" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Remove link"/>
+                                                </StackPanel>
+                                            </MenuItem.Header>
+                                        </MenuItem>
+                                    </ContextMenu>
+                                </DataGrid.Resources>
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                        <Setter Property="ContextMenu" Value="{DynamicResource rowContextMenu}"/>
+                                    </Style>
+                                </DataGrid.RowStyle>
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="File Name" Width="*">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,8,0"/>
+                                                    <Label Content="{Binding FileName}" Foreground="{Binding Resumable, Converter={StaticResource BooltoBrush}}" Padding="0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Size" Width="85">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Size.DataValue, Converter={StaticResource FloattoString}}"/>
+                                                    <TextBlock Text="{Binding Size.DataUnit}" Margin="3,0,0,0" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Ping" Width="65">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Ping}"/>
+                                                    <TextBlock Text=" ms" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
                     </Grid>
-                    <Label Content="{xico:Material Kind=Group,Width=20,Height=20}" MouseLeftButtonDown="multiLinkMode_MouseLeftButtonDown" x:Name="multiLinkMode" Style="{DynamicResource ButtonicLabel}" Visibility="Visible" Foreground="{DynamicResource AccentBrush}" Margin="10 0 0 0"/>
-                    <Label Content="{xico:Material Kind=Ungroup,Width=20,Height=20}" Visibility="{Binding ElementName=multiLinkMode,Path=Visibility,Converter={StaticResource ReverseVisiblity}}" x:Name="singlelinkmode" Style="{DynamicResource ButtonicLabel}" MouseLeftButtonDown="multiLinkMode_MouseLeftButtonDown" Foreground="{DynamicResource AccentBrush}" Margin="10 0 0 0"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0 10 0 0">
-                    <Label Content="{xico:Material Kind=Folder}" />
-                    <HDMControls:LabelTextBox HelperContent="Folder" x:Name="FilePath" Width="370"/>
-                    <Label Content="{xico:Material Kind=Folder,Width=20,Height=20}" Style="{DynamicResource ButtonicLabel}" x:Name="selectFolder" Foreground="Orange" MouseLeftButtonDown="selectFolder_MouseLeftButtonDown" Margin="10 0 0 0"/>
-                </StackPanel>
-                <StackPanel Orientation="Vertical" x:Name="Settings" Visibility="Visible">
-                    <StackPanel Orientation="Horizontal" Margin="0 20 0 0">
-                        <StackPanel>
-                            <StackPanel Orientation="Vertical">
-                                <StackPanel Orientation="Horizontal">
-                                    <Label Content="{xico:Material Kind=Web}" />
-                                    <ComboBox x:Name="ProxyType" Width="80" SelectedIndex="0" Margin="5 0 0 0">
-                                        <ComboBoxItem Content="Http"/>
-                                        <ComboBoxItem Content="Socks4"/>
-                                        <ComboBoxItem Content="Socks5"/>
-                                    </ComboBox>
-                                    <HDMControls:LabelTextBox Margin="3 0 0 0" HelperContent="Host" x:Name="proxyhost" Width="200"/>
-                                    <HDMControls:LabelTextBox Margin="3 0 0 0" IsNumericalInput="True" Minimum="0" Maximum="65535"  HelperContent="Port" x:Name="proxyport" Width="100"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-                    <StackPanel x:Name="ContainmentSettings" Orientation="Horizontal" Margin="0 20 0 0">
-                        <Label Content="{xico:Material Kind=Group}" />
-                        <ComboBox Margin="3 0 0 0" Width="120" Visibility="Visible" x:Name="ContainersCombo" SelectionChanged="ContainersCombo_SelectionChanged"/>
-                        <HDMControls:LabelTextBox Margin="3 0 0 0" Width="200" x:Name="containername" HelperContent="Container Name"  Visibility="{Binding ElementName=ContainersCombo,Path=Visibility,Converter={StaticResource ReverseVisiblity}}"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="10 10 0 0">
-                        <Label Content="{xico:Material Kind=Timer}" />
-                        <ComboBox Width="160" Margin="6 0 0 0" SelectedIndex="0" x:Name="StartConditionCombo">
-                            <ComboBoxItem Content="No Scheduling"/>
-                            <ComboBoxItem Content="Schedule with Timer" x:Name="scheduleTimeritem"/>
-                            <ComboBoxItem Content="Schedule on Date" x:Name="scheduleDateitem"/>
-                            <ComboBoxItem Content="Schedule with all"/>
-                            <ComboBoxItem Content="Schedule with Download" x:Name="scheduleDownloaditem"/>
-                        </ComboBox>
-                        <StackPanel Orientation="Horizontal" x:Name="ConditionsSetting" VerticalAlignment="Center">
-                            <ComboBox x:Name="ConditionDownload" Margin="3 0 0 0" Visibility="{Binding ElementName=scheduleDownloaditem,Path=IsSelected,Converter={StaticResource BooltoVisiblity}}"/>
-                            <xceed:TimeSpanUpDown Minimum="00:00:00" Value="00:00:00:00" x:Name="TimerDownload" Margin="3 0 0 0" Width="100" Visibility="{Binding ElementName=scheduleTimeritem,Path=IsSelected,Converter={StaticResource BooltoVisiblity}}"/>
-                            <xceed:DateTimePicker x:Name="DatePicker" Margin="3 0 0 0" Width="220" Visibility="{Binding ElementName=scheduleDateitem,Path=IsSelected,Converter={StaticResource BooltoVisiblity}}"/>
-                        </StackPanel>
-                    </StackPanel>
-                </StackPanel>
 
+                    <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Margin="8,0,0,0">
+                        <Label Content="{xico:Material Kind=Group, Width=18, Height=18}"
+                               MouseLeftButtonDown="multiLinkMode_MouseLeftButtonDown"
+                               x:Name="multiLinkMode"
+                               Style="{DynamicResource ButtonicLabel}"
+                               Visibility="Visible"
+                               Foreground="{DynamicResource PrimaryBrush}"
+                               ToolTip="Switch to Batch / Multi-Link Mode"/>
+                        <Label Content="{xico:Material Kind=Ungroup, Width=18, Height=18}"
+                               Visibility="{Binding ElementName=multiLinkMode, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
+                               x:Name="singlelinkmode"
+                               Style="{DynamicResource ButtonicLabel}"
+                               MouseLeftButtonDown="multiLinkMode_MouseLeftButtonDown"
+                               Foreground="{DynamicResource PrimaryBrush}"
+                               ToolTip="Switch to Single Link Mode"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Save Folder Row -->
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <HDMControls:LabelTextBox Grid.Column="0" HelperContent="Save Folder" x:Name="FilePath"/>
+                    <Label Grid.Column="1" Content="{xico:Material Kind=FolderOpenOutline, Width=18, Height=18}" Style="{DynamicResource ButtonicLabel}" x:Name="selectFolder" Foreground="{DynamicResource WarningBrush}" MouseLeftButtonDown="selectFolder_MouseLeftButtonDown" Margin="8,16,0,0" VerticalAlignment="Bottom" ToolTip="Browse Folder"/>
+                </Grid>
+
+                <!-- Expandable Advanced Settings -->
+                <Border x:Name="Settings" Visibility="Collapsed" CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,4,0,6">
+                    <StackPanel>
+                        <TextBlock Text="ADVANCED OPTIONS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,10"/>
+
+                        <!-- Proxy -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="80"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Proxy" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,4"/>
+                                <ComboBox x:Name="ProxyType" SelectedIndex="0">
+                                    <ComboBoxItem Content="Http"/>
+                                    <ComboBoxItem Content="Socks4"/>
+                                    <ComboBoxItem Content="Socks5"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <HDMControls:LabelTextBox Grid.Column="2" HelperContent="Proxy Host" x:Name="proxyhost"/>
+                            <HDMControls:LabelTextBox Grid.Column="4" IsNumericalInput="True" Minimum="0" Maximum="65535" HelperContent="Port" x:Name="proxyport"/>
+                        </Grid>
+
+                        <!-- Container -->
+                        <StackPanel x:Name="ContainmentSettings" Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="Container" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,4"/>
+                                <ComboBox Width="180" Visibility="Visible" x:Name="ContainersCombo" SelectionChanged="ContainersCombo_SelectionChanged"/>
+                            </StackPanel>
+                            <HDMControls:LabelTextBox Width="220" x:Name="containername" HelperContent="New Container Name" Visibility="{Binding ElementName=ContainersCombo, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"/>
+                        </StackPanel>
+
+                        <!-- Schedule -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="175"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" SelectedIndex="0" x:Name="StartConditionCombo">
+                                <ComboBoxItem Content="No Scheduling"/>
+                                <ComboBoxItem Content="Schedule with Timer" x:Name="scheduleTimeritem"/>
+                                <ComboBoxItem Content="Schedule on Date" x:Name="scheduleDateitem"/>
+                                <ComboBoxItem Content="Schedule with all"/>
+                                <ComboBoxItem Content="Schedule with Download" x:Name="scheduleDownloaditem"/>
+                            </ComboBox>
+                            <Grid Grid.Column="2" x:Name="ConditionsSetting" VerticalAlignment="Center">
+                                <ComboBox x:Name="ConditionDownload" Visibility="{Binding ElementName=scheduleDownloaditem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
+                                <xceed:TimeSpanUpDown Minimum="00:00:00" Value="00:00:00:00" x:Name="TimerDownload" Visibility="{Binding ElementName=scheduleTimeritem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
+                                <xceed:DateTimePicker x:Name="DatePicker" Visibility="{Binding ElementName=scheduleDateitem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
+                </Border>
             </StackPanel>
-            <DockPanel Margin="0 0 0 2" SnapsToDevicePixels="True" Grid.Row="1">
-                <Label HorizontalAlignment="Center" DockPanel.Dock="Right" Style="{DynamicResource ButtonicLabel}" Content="{xico:Material Kind=Play,Width=20,Height=20}" x:Name="AddDownloadLabel" IsEnabled="True" MouseLeftButtonDown="AddDownloadLabel_MouseLeftButtonDown"  Margin="0 0 10 0" Visibility="Visible" Foreground="{DynamicResource AccentBrush}"/>
-                <Label HorizontalAlignment="Center" DockPanel.Dock="Right" Visibility="{Binding ElementName=AddDownloadLabel,Path=Visibility,Converter={StaticResource ReverseVisiblity}}" Content="{xico:Material Kind=timer,Width=20,Height=20}" x:Name="ScheduleDownloadLabel" VerticalAlignment="Center" Style="{DynamicResource ButtonicLabel}" Margin="0 0 10 0" Foreground="{DynamicResource AccentBrush}"/>
-                <Label HorizontalAlignment="Right" DockPanel.Dock="Right" Content="{xico:BootstrapIcons Kind=GearFill,Width=20,Height=20}" x:Name="expandSettings" Style="{DynamicResource ButtonicLabel}" Foreground="{DynamicResource AccentBrush}" MouseLeftButtonDown="expandSettings_MouseLeftButtonDown" Margin="0 0 10 0"/>
-            </DockPanel>
+
+            <!-- Footer -->
+            <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,6,0,0">
+                <Grid>
+                    <Label HorizontalAlignment="Left"
+                           Content="{xico:BootstrapIcons Kind=Sliders, Width=16, Height=16}"
+                           x:Name="expandSettings"
+                           Style="{DynamicResource ButtonicLabel}"
+                           Foreground="{DynamicResource MutedForegroundBrush}"
+                           MouseLeftButtonDown="expandSettings_MouseLeftButtonDown"
+                           ToolTip="Advanced Options"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Border x:Name="AddDownloadLabel"
+                                IsEnabled="True"
+                                MouseLeftButtonDown="AddDownloadLabel_MouseLeftButtonDown"
+                                Visibility="Visible"
+                                Background="{DynamicResource PrimaryBrush}"
+                                CornerRadius="8"
+                                Padding="14,7"
+                                Cursor="Hand">
+                            <StackPanel Orientation="Horizontal">
+                                <xico:PackIconMaterial Kind="Play" Width="15" Height="15" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Start Download" FontSize="13" FontWeight="SemiBold" Foreground="White"/>
+                            </StackPanel>
+                        </Border>
+                        <Label HorizontalAlignment="Center"
+                               Visibility="{Binding ElementName=AddDownloadLabel, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
+                               Content="{xico:Material Kind=Timer, Width=18, Height=18}"
+                               x:Name="ScheduleDownloadLabel"
+                               VerticalAlignment="Center"
+                               Style="{DynamicResource ButtonicLabel}"
+                               Foreground="{DynamicResource PrimaryBrush}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
         </Grid>
     </Border>
 </Page>

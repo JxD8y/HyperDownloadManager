@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -268,31 +268,16 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         {
             if (!expanded)
             {
-                this.Height = 380;
-                this.MaxHeight = this.Height;
                 Settings.Visibility = Visibility.Visible;
-                multiDownloadGrid.Height = 70;
+                multiDownloadGrid.Height = 120;
                 expanded = true;
             }
             else
             {
-
-                if (!linkMultimode)
-                {
-                    multiDownloadGrid.Height = 70;
-                    this.Height = 200;
-                    this.MaxHeight = this.Height;
-                }
-                else
-                {
-                    multiDownloadGrid.Height = 200;
-                    this.Height = 320;
-                    this.MaxHeight = this.Height;
-                }
+                multiDownloadGrid.Height = linkMultimode ? 170 : 120;
                 Settings.Visibility = Visibility.Collapsed;
                 expanded = false;
             }
-
         }
         private void multiLinkMode_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
@@ -302,20 +287,21 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 linkMultimode = true;
                 ContainersCombo.Visibility = Visibility.Collapsed;
                 multiDownloadGrid.Visibility = Visibility.Visible;
-                this.Height = 320;
-                multiDownloadGrid.Height = 200;
-                this.MaxHeight = this.Height;
+                multiDownloadGrid.Height = 170;
                 Settings.Visibility = Visibility.Collapsed;
+                expanded = false;
             }
             else
             {
-                multiDownloadGrid.Visibility = Visibility.Visible;
                 linkMultimode = false;
                 ContainersCombo.Visibility = Visibility.Visible;
                 multiDownloadGrid.Visibility = Visibility.Collapsed;
-                this.Height = 200;
-                this.MaxHeight = this.Height;
             }
+        }
+
+        private void CloseButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            GlobalSupervisor.MainWindow?.CloseDialog();
         }
         #endregion
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -79,6 +79,7 @@ namespace HyperDownloadManager.Dialogs.MessageBoxDialog
             if (dialogView.DialogMode == DialogMode.Window)
             {
                 this.MainBorder.CornerRadius = new CornerRadius(0);
+                this.MainBorder.BorderThickness = new Thickness(0);
             }
         }
 

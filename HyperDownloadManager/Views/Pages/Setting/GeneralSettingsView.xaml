@@ -1,90 +1,86 @@
-﻿<Page x:Class="HyperDownloadManager.Views.Pages.Setting.GeneralSettingsView"
+<Page x:Class="HyperDownloadManager.Views.Pages.Setting.GeneralSettingsView"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-      xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:local="clr-namespace:HyperDownloadManager.Views.Pages.Setting"
       xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
       xmlns:HDMControls="clr-namespace:HyperDownloadManager.Styles.Controls.CustomControls"
-      mc:Ignorable="d" 
-      d:DesignHeight="740" d:DesignWidth="342"
-      Title="GeneralSettingsView" Background="{DynamicResource BackgroundBrush}">
+      mc:Ignorable="d"
+      d:DesignHeight="720" d:DesignWidth="410"
+      Title="GeneralSettingsView" Background="Transparent">
 
-    <StackPanel Orientation="Vertical" Margin="0 10 0 0">
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=Tooltip}"/>
-            <ToggleButton x:Name="showlogcheck" IsChecked="{Binding LogInMain,Mode=OneWay}" Content="Show Log Messages in Main"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:BootstrapIcons Kind=BarChartFill}"/>
-            <ToggleButton IsChecked="{Binding UseChart,Mode=OneWay}" x:Name="usechartcheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Use charts"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=ClipboardFlow}"/>
-            <ToggleButton IsChecked="{Binding NotifyOnState,Mode=OneWay}" x:Name="shownotificationcheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Pause/Start download in connection change"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=DockWindow}"/>
-            <ToggleButton IsChecked="{Binding TopMost,Mode=OneWay}" x:Name="topmostcheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Always on Top"/>
-            <StackPanel.ToolTip>
-                <ToolTip>
-                    <Label Content="To apply this need to restart application"/>
-                </ToolTip>
-            </StackPanel.ToolTip>
-        </StackPanel>
+    <StackPanel Orientation="Vertical" Margin="0,2,4,8">
+        <!-- Behavior & Visualization -->
+        <TextBlock Text="INTERFACE &amp; BEHAVIOR" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,8"/>
+        <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,0,0,14">
+            <StackPanel>
+                <ToggleButton x:Name="showlogcheck" IsChecked="{Binding LogInMain, Mode=OneWay}" Content="Show Log Messages in Status Bar" Margin="0,0,0,10"/>
+                <ToggleButton x:Name="usechartcheck" IsChecked="{Binding UseChart, Mode=OneWay}" Content="Show Live Speed Charts" Margin="0,0,0,10"/>
+                <ToggleButton x:Name="shownotificationcheck" IsChecked="{Binding NotifyOnState, Mode=OneWay}" Content="Pause/Resume on Network Change" Margin="0,0,0,10"/>
+                <ToggleButton x:Name="topmostcheck" IsChecked="{Binding TopMost, Mode=OneWay}" Content="Always on Top (requires restart)">
+                    <ToggleButton.ToolTip>
+                        <ToolTip Content="To apply this you need to restart the application"/>
+                    </ToggleButton.ToolTip>
+                </ToggleButton>
+            </StackPanel>
+        </Border>
 
-        <Label Margin="10 7 0 0" Height="10" Background="{DynamicResource ObsoleteBrush}"/>
+        <!-- Startup & Background -->
+        <TextBlock Text="STARTUP &amp; CLIPBOARD" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,8"/>
+        <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,0,0,14">
+            <StackPanel>
+                <ToggleButton x:Name="startupcheck" IsChecked="{Binding StartUp, Mode=OneWay}" Content="Launch at Windows Startup" Margin="0,0,0,10"/>
+                <ToggleButton x:Name="runinbackcheck" IsChecked="{Binding RunInBack, Mode=OneWay}" Content="Run in Background (System Tray)" Margin="0,0,0,10"/>
+                <StackPanel IsEnabled="False" Opacity="0.5">
+                    <ToggleButton x:Name="autourlproccheck" IsChecked="{Binding AutoUrlClip, Mode=OneWay}" Content="Automatic URL Paste" Margin="0,0,0,8"/>
+                    <StackPanel Orientation="Horizontal">
+                        <HDMControls:LabelTextBox Margin="0,0,8,0" IsNumericalInput="True" Minimum="1" HelperContent="Auto Paste File Size" Text="{Binding MaxClipDownloadSize, Mode=OneWay}" Width="160" x:Name="maxClipSizeText"/>
+                        <TextBlock Text="GB" VerticalAlignment="Bottom" Margin="0,0,0,8" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=MicrosoftWindows}"/>
-            <ToggleButton IsChecked="{Binding StartUp,Mode=OneWay}" x:Name="startupcheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Lunch at Startup"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=WindowRestore}"/>
-            <ToggleButton IsChecked="{Binding RunInBack,Mode=OneWay}" x:Name="runinbackcheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Run in Background"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" IsEnabled="False" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=WebBox}"/>
-            <ToggleButton IsChecked="{Binding AutoUrlClip,Mode=OneWay}" x:Name="autourlproccheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Automatic Url Paste"/>
-        </StackPanel>
-        <StackPanel IsEnabled="False" Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=Clipboard}"/>
-            <HDMControls:LabelTextBox Margin="3 0 0 0" IsNumericalInput="True" Minimum="1" HelperContent="Auto Paste File Size" Text="{Binding MaxClipDownloadSize,Mode=OneWay}"  Width="140" x:Name="maxClipSizeText"/>
-            <Label Content="GB"/>
-        </StackPanel>
-        <Label Margin="10 7 0 0" Height="10" Background="{DynamicResource ObsoleteBrush}"/>
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=TapeMeasure}"/>
-            <Label Content="Measurements and Units"/>
-        </StackPanel>
-        <StackPanel Margin="10 5 0 0" Orientation="Horizontal">
-            <Label Content="Min Unit Prefix: "/>
-            <ComboBox SelectionChanged="MinUnit_SelectionChanged"  x:Name="MinUnit" Margin="2" Width="100">
-                <ComboBoxItem Content="Byte"/>
-                <ComboBoxItem Content="Kb"/>
-                <ComboBoxItem Content="Mb"/>
-                <ComboBoxItem Content="Gb"/>
-                <ComboBoxItem Content="Tb"/>
-            </ComboBox>
-        </StackPanel>
-        <ToggleButton Margin="10 7 0 0" IsChecked="{Binding UseBit,Mode=OneWay}" x:Name="useBitMeasurement" VerticalAlignment="Center" Content="Use 'Bit' instead of 'Byte' for speed"/>
-        <Label Margin="10 7 0 0" Height="10" Background="{DynamicResource ObsoleteBrush}"/>
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <Label Content="{xico:Material Kind=Folder}" />
-            <HDMControls:LabelTextBox HelperContent="Default Folder" Text="{Binding DefaultDownloadFolder,Mode=OneWay}" IsReadOnly="True" BorderThickness="1" x:Name="defdonpath" MinHeight="20" Width="240"/>
-            <Button x:Name="ChangeDownloadFolderButton" Click="ChangeDownloadFolderButton_Click" Margin="15" Content="{xico:Material Kind=Folder,Width=18,Height=18}" Foreground="Orange"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="10 7 0 0">
-            <ToggleButton IsChecked="{Binding SaveTemp,Mode=OneWay}" x:Name="tempdownloadcheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Save Download in Temp"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="10 20 0 0">
-            <Label Content="{xico:Material Kind=CloudSync}"/>
-            <ToggleButton IsChecked="{Binding AllowDrag,Mode=OneWay}" x:Name="allowDragCheck" Margin="2 0 0 0" VerticalAlignment="Center" Content="Allow Drag Url"/>
-            <StackPanel.ToolTip>
-                <ToolTip>
-                    <Label Content="Dragged url will be placed in the current selected container"/>
-                </ToolTip>
-            </StackPanel.ToolTip>
-        </StackPanel>
+        <!-- Units & Measurements -->
+        <TextBlock Text="MEASUREMENTS &amp; UNITS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,8"/>
+        <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,0,0,14">
+            <StackPanel>
+                <Grid Margin="0,0,0,10">
+                    <TextBlock Text="Minimum Unit Prefix" VerticalAlignment="Center"/>
+                    <ComboBox SelectionChanged="MinUnit_SelectionChanged" x:Name="MinUnit" Width="110" HorizontalAlignment="Right">
+                        <ComboBoxItem Content="Byte"/>
+                        <ComboBoxItem Content="Kb"/>
+                        <ComboBoxItem Content="Mb"/>
+                        <ComboBoxItem Content="Gb"/>
+                        <ComboBoxItem Content="Tb"/>
+                    </ComboBox>
+                </Grid>
+                <ToggleButton IsChecked="{Binding UseBit, Mode=OneWay}" x:Name="useBitMeasurement" Content="Use 'Bit' instead of 'Byte' for speed"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Storage & Drag-Drop -->
+        <TextBlock Text="STORAGE &amp; DRAG-DROP" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,8"/>
+        <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12">
+            <StackPanel>
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <HDMControls:LabelTextBox Grid.Column="0" HelperContent="Default Download Folder" Text="{Binding DefaultDownloadFolder, Mode=OneWay}" IsReadOnly="True" x:Name="defdonpath"/>
+                    <Button Grid.Column="1" x:Name="ChangeDownloadFolderButton" Click="ChangeDownloadFolderButton_Click" Margin="8,16,0,0" Height="34" VerticalAlignment="Bottom" ToolTip="Browse Folder">
+                        <xico:PackIconMaterial Kind="FolderOpenOutline" Width="17" Height="17" Foreground="{DynamicResource WarningBrush}"/>
+                    </Button>
+                </Grid>
+                <ToggleButton IsChecked="{Binding SaveTemp, Mode=OneWay}" x:Name="tempdownloadcheck" Content="Save In-Progress Files in Temp" Margin="0,0,0,10"/>
+                <ToggleButton IsChecked="{Binding AllowDrag, Mode=OneWay}" x:Name="allowDragCheck" Content="Allow Drag &amp; Drop URLs">
+                    <ToggleButton.ToolTip>
+                        <ToolTip Content="Dragged URLs will be placed in the currently selected container"/>
+                    </ToggleButton.ToolTip>
+                </ToggleButton>
+            </StackPanel>
+        </Border>
     </StackPanel>
 </Page>

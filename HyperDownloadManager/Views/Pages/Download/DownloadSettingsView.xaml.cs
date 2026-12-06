@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
@@ -181,6 +181,11 @@ namespace HyperDownloadManager.Views.Pages.Download
             {
                 await DialogManager.ShowMessageBox("Cannot change settings while downloading", MessageLevel.Error, ButtonOrder.OK, true);
             }
+        }
+
+        private void CloseButton_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            GlobalSupervisor.MainWindow?.CloseDialog();
         }
     }
 }

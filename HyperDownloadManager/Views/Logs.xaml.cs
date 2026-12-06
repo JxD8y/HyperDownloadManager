@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -86,6 +86,11 @@ namespace HyperDownloadManager.Views
             {
                 await DialogManager.ShowMessageBox($"LogSave Error:\n{ex.Message}", MessageLevel.Info, ButtonOrder.OK, true);
             }
+        }
+
+        private void CloseButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            GlobalSupervisor.MainWindow?.CloseDialog();
         }
     }
 }

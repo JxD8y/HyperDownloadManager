@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -59,8 +59,8 @@ namespace HyperDownloadManager.Views
         private void ContainerManager_OnSelectedContainerChanged(object? sender, EventArgs e)
         {
             ContainerCombo.DataContext = ContainerManager.Containers;
-            downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
             this.DataContext = ContainerManager.CurrentContainer;
+            ApplySearchAndFilter();
         }
 
         private void addNew_Click(object sender, RoutedEventArgs e)
@@ -114,16 +114,16 @@ namespace HyperDownloadManager.Views
             if (ContainerCombo.Items.Count == 1)
             {
                 ContainerManager.ChooseContainer(ContainerManager.MainContainer.Id);
-                downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
+                ApplySearchAndFilter();
             }
             else
             {
-                if(sender is ComboBox comboBox)
+                if(sender is ComboBox comboBox && comboBox.SelectedItem is ContainerViewModel selected)
                 {
-                    int id = ((ContainerViewModel)(comboBox.SelectedItem)).Id;
-                    ((ContainerViewModel)comboBox.SelectedItem).IsHighLighted = false;
+                    int id = selected.Id;
+                    selected.IsHighLighted = false;
                     ContainerManager.ChooseContainer(id);
-                    downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
+                    ApplySearchAndFilter();
                 }
             }
 
@@ -381,21 +381,60 @@ namespace HyperDownloadManager.Views
 
         private void searchDownload_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (SearchBox.Text == "")
-                downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
-            else
-            {
-                downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes.Where((x) => { return x.DownloadName?.Contains(SearchBox.Text) ?? false; });
-            }
+            SearchBox.Focus();
+            ApplySearchAndFilter();
+        }
+
+        private void ClearSearchBtn_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            SearchBox.Text = string.Empty;
+            SearchBox.Focus();
         }
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (SearchBox.Text == "")
-                downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
+            ApplySearchAndFilter();
         }
 
-        private void Filter_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void FilterButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (AllFilter.Visibility == Visibility.Visible)
+                Filter_MouseLeftButtonDown(AllFilter, e);
+            else if (AllRunningFilter.Visibility == Visibility.Visible)
+                Filter_MouseLeftButtonDown(AllRunningFilter, e);
+            else if (PausedFilter.Visibility == Visibility.Visible)
+                Filter_MouseLeftButtonDown(PausedFilter, e);
+            else
+                Filter_MouseLeftButtonDown(CompletedFilter, e);
+        }
+
+        private void ApplySearchAndFilter()
+        {
+            var nodes = ContainerManager.CurrentContainer?.Nodes;
+            if (nodes == null)
+            {
+                downloadscontainer.ItemsSource = null;
+                return;
+            }
+
+            IEnumerable<DownloadViewModel> filtered = nodes;
+            if (AllRunningFilter.Visibility == Visibility.Visible)
+                filtered = filtered.Where(v => v.IsWorking);
+            else if (PausedFilter.Visibility == Visibility.Visible)
+                filtered = filtered.Where(v => !v.IsWorking && !v.IsCompleted);
+            else if (CompletedFilter.Visibility == Visibility.Visible)
+                filtered = filtered.Where(v => v.IsCompleted);
+
+            string query = SearchBox.Text?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(query))
+            {
+                filtered = filtered.Where(x => x.DownloadName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+            }
+
+            downloadscontainer.ItemsSource = filtered;
+        }
+
+        private void Filter_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             if (sender is StackPanel stack)
             {
@@ -408,22 +447,19 @@ namespace HyperDownloadManager.Views
                 {
                     case "AllFilter":
                         AllRunningFilter.Visibility = Visibility.Visible;
-                        downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes.Where((v) => { return v.IsWorking; });
                         break;
                     case "AllRunningFilter":
                         PausedFilter.Visibility = Visibility.Visible;
-                        downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes.Where((v) => { return !v.IsWorking && !v.IsCompleted; });
                         break;
                     case "PausedFilter":
                         CompletedFilter.Visibility = Visibility.Visible;
-                        downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes.Where((v) => { return v.IsCompleted; });
                         break;
                     case "CompletedFilter":
                         AllFilter.Visibility = Visibility.Visible;
-                        downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
                         break;
                 }
 
+                ApplySearchAndFilter();
             }
         }
     }
