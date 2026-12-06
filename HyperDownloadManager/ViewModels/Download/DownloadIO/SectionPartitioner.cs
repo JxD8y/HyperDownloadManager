@@ -4,11 +4,31 @@ using System.Linq;
 
 namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 {
+    public sealed record SectionSourceSlice(string SourcePath, long ByteCount);
+
+    public sealed class SectionRepartitionResult
+    {
+        public List<DownloadSection> Sections { get; init; } = new List<DownloadSection>();
+        public Dictionary<int, List<SectionSourceSlice>> MergeSourcesBySectionIndex { get; init; } =
+            new Dictionary<int, List<SectionSourceSlice>>();
+        public List<string> ObsoletePartFiles { get; init; } = new List<string>();
+    }
+
     public static class SectionPartitioner
     {
+        public const int MaxConnections = 30;
+
         private readonly record struct ByteRange(long Start, long End)
         {
             public long Length => End >= Start ? (End - Start + 1) : 0;
+        }
+
+        private sealed class DownloadedRun
+        {
+            public long Start { get; set; }
+            public long End { get; set; }
+            public long Length => End >= Start ? (End - Start + 1) : 0;
+            public List<SectionSourceSlice> Sources { get; } = new List<SectionSourceSlice>();
         }
 
         public static List<DownloadSection> CreateInitialSections(
@@ -18,6 +38,8 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
         {
             if (partPathResolver == null)
                 throw new ArgumentNullException(nameof(partPathResolver));
+            if (connectionCount < 1 || connectionCount > MaxConnections)
+                throw new ArgumentOutOfRangeException(nameof(connectionCount), $"Connection count must be between 1 and {MaxConnections}.");
 
             if (fileSize <= 0)
             {
@@ -34,33 +56,45 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 };
             }
 
-            int count = (int)Math.Clamp(connectionCount, 1, Math.Min(int.MaxValue, fileSize));
+            int count = (int)Math.Clamp(connectionCount, 1, Math.Min(MaxConnections, fileSize));
             return SplitRange(0, fileSize - 1, count, startIndex: 0, partPathResolver);
         }
 
-        public static List<DownloadSection> Repartition(
+        public static SectionRepartitionResult RepartitionWithMergePlan(
             IReadOnlyList<DownloadSection> existingSections,
             long totalFileSize,
             int targetConnections,
-            Func<int, string> partPathResolver,
-            out List<string> obsoletePartFiles)
+            Func<int, string> partPathResolver)
         {
             if (partPathResolver == null)
                 throw new ArgumentNullException(nameof(partPathResolver));
+            if (targetConnections < 1 || targetConnections > MaxConnections)
+                throw new ArgumentOutOfRangeException(nameof(targetConnections), $"Connection count must be between 1 and {MaxConnections}.");
 
-            obsoletePartFiles = new List<string>();
+            var result = new SectionRepartitionResult();
 
             if (totalFileSize <= 0)
             {
                 if (existingSections != null && existingSections.Count > 0)
-                    return existingSections.ToList();
-
-                return CreateInitialSections(totalFileSize, 1, partPathResolver);
+                {
+                    result.Sections.AddRange(existingSections);
+                }
+                else
+                {
+                    result.Sections.AddRange(CreateInitialSections(totalFileSize, 1, partPathResolver));
+                }
+                return result;
             }
 
-            int effectiveConnections = (int)Math.Clamp(targetConnections, 1, Math.Min(int.MaxValue, totalFileSize));
-            var sealedSections = new List<DownloadSection>();
+            int existingIncompleteCount = existingSections?.Count(s => !s.IsCompleted) ?? 0;
+            if (existingIncompleteCount > 0 && targetConnections < existingIncompleteCount)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot reduce connection count ({targetConnections}) below active sections ({existingIncompleteCount}).");
+            }
 
+            // Collect valid downloaded slices in byte order and coalesce contiguous runs.
+            var runs = new List<DownloadedRun>();
             if (existingSections != null)
             {
                 long cursor = 0;
@@ -69,7 +103,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     if (section.EndOffset < section.StartOffset || section.DownloadedBytes <= 0)
                     {
                         if (!string.IsNullOrWhiteSpace(section.PartFilePath))
-                            obsoletePartFiles.Add(section.PartFilePath);
+                            result.ObsoletePartFiles.Add(section.PartFilePath);
                         continue;
                     }
 
@@ -77,47 +111,106 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     if (clampedStart > section.EndOffset || clampedStart >= totalFileSize)
                     {
                         if (!string.IsNullOrWhiteSpace(section.PartFilePath))
-                            obsoletePartFiles.Add(section.PartFilePath);
+                            result.ObsoletePartFiles.Add(section.PartFilePath);
                         continue;
                     }
 
                     long validBytes = Math.Min(section.DownloadedBytes, section.EndOffset - section.StartOffset + 1);
-                    long sealedEnd = Math.Min(totalFileSize - 1, section.StartOffset + validBytes - 1);
-
-                    if (sealedEnd < clampedStart)
+                    long runEnd = Math.Min(totalFileSize - 1, section.StartOffset + validBytes - 1);
+                    if (runEnd < clampedStart)
                     {
                         if (!string.IsNullOrWhiteSpace(section.PartFilePath))
-                            obsoletePartFiles.Add(section.PartFilePath);
+                            result.ObsoletePartFiles.Add(section.PartFilePath);
                         continue;
                     }
 
-                    long sealedLength = sealedEnd - section.StartOffset + 1;
-                    sealedSections.Add(new DownloadSection
-                    {
-                        Index = section.Index,
-                        StartOffset = section.StartOffset,
-                        EndOffset = sealedEnd,
-                        DownloadedBytes = sealedLength,
-                        PartFilePath = section.PartFilePath
-                    });
+                    // Only keep exact contiguous prefix starting at section.StartOffset
+                    long usedBytes = runEnd - section.StartOffset + 1;
+                    var slice = new SectionSourceSlice(section.PartFilePath, usedBytes);
 
-                    cursor = sealedEnd + 1;
+                    if (runs.Count > 0 && runs[^1].End + 1 == section.StartOffset)
+                    {
+                        runs[^1].End = runEnd;
+                        runs[^1].Sources.Add(slice);
+                    }
+                    else
+                    {
+                        var run = new DownloadedRun { Start = section.StartOffset, End = runEnd };
+                        run.Sources.Add(slice);
+                        runs.Add(run);
+                    }
+
+                    cursor = runEnd + 1;
                 }
             }
 
-            List<ByteRange> gaps = ComputeUncoveredGaps(sealedSections, totalFileSize);
+            // Compute un-downloaded gaps across [0 .. totalFileSize - 1].
+            List<ByteRange> gaps = ComputeUncoveredGaps(runs, totalFileSize);
             if (gaps.Count == 0)
             {
-                return sealedSections.OrderBy(s => s.StartOffset).ToList();
+                // Entire file is already downloaded; coalesce into 1 completed section if needed.
+                if (runs.Count == 1)
+                {
+                    var onlyRun = runs[0];
+                    string partPath = partPathResolver(0);
+                    result.Sections.Add(new DownloadSection
+                    {
+                        Index = 0,
+                        StartOffset = onlyRun.Start,
+                        EndOffset = onlyRun.End,
+                        DownloadedBytes = onlyRun.Length,
+                        PartFilePath = partPath
+                    });
+                    result.MergeSourcesBySectionIndex[0] = new List<SectionSourceSlice>(onlyRun.Sources);
+                }
+                else
+                {
+                    for (int i = 0; i < runs.Count; i++)
+                    {
+                        string partPath = partPathResolver(i);
+                        result.Sections.Add(new DownloadSection
+                        {
+                            Index = i,
+                            StartOffset = runs[i].Start,
+                            EndOffset = runs[i].End,
+                            DownloadedBytes = runs[i].Length,
+                            PartFilePath = partPath
+                        });
+                        result.MergeSourcesBySectionIndex[i] = new List<SectionSourceSlice>(runs[i].Sources);
+                    }
+                }
+                return result;
             }
 
+            // A downloaded run that has an un-downloaded gap immediately after it (run.End + 1 == gap.Start)
+            // merges directly as the already-downloaded prefix of the first section covering that gap!
+            var runBeforeGap = new Dictionary<int, DownloadedRun>();
+            DownloadedRun? trailingCompletedRun = null;
+
+            foreach (DownloadedRun run in runs)
+            {
+                int gapIdx = gaps.FindIndex(g => g.Start == run.End + 1);
+                if (gapIdx >= 0)
+                {
+                    runBeforeGap[gapIdx] = run;
+                }
+                else
+                {
+                    // Trailing completed block at the very end of the file (run.End == totalFileSize - 1)
+                    // has no un-downloaded gap after it.
+                    trailingCompletedRun = run;
+                }
+            }
+
+            int activeBudget = trailingCompletedRun != null && targetConnections > 1
+                ? targetConnections - 1
+                : targetConnections;
+
             long totalRemaining = gaps.Sum(g => g.Length);
-            int targetNewSections = (int)Math.Min(effectiveConnections, totalRemaining);
-            int[] slotsPerGap = AllocateSlots(gaps, targetNewSections);
+            int targetActiveSections = (int)Math.Min(activeBudget, totalRemaining);
+            int[] slotsPerGap = AllocateSlots(gaps, targetActiveSections);
 
-            int nextIndex = sealedSections.Count > 0 ? sealedSections.Max(s => s.Index) + 1 : 0;
-            var result = new List<DownloadSection>(sealedSections);
-
+            int nextIndex = 0;
             for (int i = 0; i < gaps.Count; i++)
             {
                 List<DownloadSection> split = SplitRange(
@@ -127,11 +220,50 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     nextIndex,
                     partPathResolver);
 
-                result.AddRange(split);
+                if (runBeforeGap.TryGetValue(i, out DownloadedRun? prefixRun) && split.Count > 0)
+                {
+                    // Merge the previously downloaded run directly into the first new section covering this gap.
+                    DownloadSection firstSec = split[0];
+                    firstSec.StartOffset = prefixRun.Start;
+                    firstSec.DownloadedBytes = prefixRun.Length;
+                    result.MergeSourcesBySectionIndex[firstSec.Index] = new List<SectionSourceSlice>(prefixRun.Sources);
+                }
+
+                result.Sections.AddRange(split);
                 nextIndex += split.Count;
             }
 
-            return result.OrderBy(s => s.StartOffset).ToList();
+            if (trailingCompletedRun != null)
+            {
+                int tailIdx = nextIndex;
+                result.Sections.Add(new DownloadSection
+                {
+                    Index = tailIdx,
+                    StartOffset = trailingCompletedRun.Start,
+                    EndOffset = trailingCompletedRun.End,
+                    DownloadedBytes = trailingCompletedRun.Length,
+                    PartFilePath = partPathResolver(tailIdx)
+                });
+                result.MergeSourcesBySectionIndex[tailIdx] = new List<SectionSourceSlice>(trailingCompletedRun.Sources);
+            }
+
+            return result;
+        }
+
+        public static List<DownloadSection> Repartition(
+            IReadOnlyList<DownloadSection> existingSections,
+            long totalFileSize,
+            int targetConnections,
+            Func<int, string> partPathResolver,
+            out List<string> obsoletePartFiles)
+        {
+            SectionRepartitionResult plan = RepartitionWithMergePlan(
+                existingSections,
+                totalFileSize,
+                targetConnections,
+                partPathResolver);
+            obsoletePartFiles = plan.ObsoletePartFiles;
+            return plan.Sections;
         }
 
         public static bool CoversRangeCompletely(IReadOnlyList<DownloadSection>? sections, long totalFileSize)
@@ -151,18 +283,18 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             return expectedStart == totalFileSize;
         }
 
-        private static List<ByteRange> ComputeUncoveredGaps(List<DownloadSection> sealedSections, long totalFileSize)
+        private static List<ByteRange> ComputeUncoveredGaps(List<DownloadedRun> runs, long totalFileSize)
         {
             var gaps = new List<ByteRange>();
             long cursor = 0;
 
-            foreach (DownloadSection s in sealedSections.OrderBy(x => x.StartOffset))
+            foreach (DownloadedRun run in runs.OrderBy(x => x.Start))
             {
-                if (s.StartOffset > cursor)
+                if (run.Start > cursor)
                 {
-                    gaps.Add(new ByteRange(cursor, s.StartOffset - 1));
+                    gaps.Add(new ByteRange(cursor, run.Start - 1));
                 }
-                cursor = Math.Max(cursor, s.EndOffset + 1);
+                cursor = Math.Max(cursor, run.End + 1);
             }
 
             if (cursor < totalFileSize)

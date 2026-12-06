@@ -65,7 +65,10 @@ namespace HyperDownloadManager.ViewModels.Download
             }
             else if (GlobalSupervisor.NetworkSettingsViewModel != null)
             {
-                effectiveConfig.Connections = Math.Max(1u, GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer);
+                effectiveConfig.Connections = Math.Clamp(
+                    GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer,
+                    ConfigViewModel.MinConnectionsLimit,
+                    ConfigViewModel.MaxConnectionsLimit);
                 effectiveConfig.UseGlobalConnections = true;
             }
 
@@ -347,6 +350,8 @@ namespace HyperDownloadManager.ViewModels.Download
 
             if (!downloadViewModel.ResumeSupport)
                 unsafeConfig.Connections = 1;
+            else
+                unsafeConfig.Connections = Math.Clamp(unsafeConfig.Connections, ConfigViewModel.MinConnectionsLimit, ConfigViewModel.MaxConnectionsLimit);
 
             try
             {

@@ -39,18 +39,45 @@
                     <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,0,0,14">
                         <StackPanel>
                             <HDMControls:LabelTextBox IsEnabled="False" IsReadOnly="True" HelperContent="File Name" x:Name="CurrentPath" Text="{Binding model.CurrentFileName}" Margin="0,0,0,10"/>
-                            <Grid>
+                            <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="10"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="10"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <HDMControls:LabelTextBox Grid.Column="0" x:Name="maxFileSizeBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Size (GB)" Text="{Binding MaxFileSize, Mode=OneWay}" ToolTip="Download stops when downloaded size reaches this value."/>
                                 <HDMControls:LabelTextBox Grid.Column="2" x:Name="maxSpeedBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Speed (KB/s)" Text="{Binding SpeedLimit, Mode=OneWay}" ToolTip="0 indicates no speed limit"/>
-                                <HDMControls:LabelTextBox Grid.Column="4" x:Name="connectioncountbox" IsNumericalInput="True" IsReadOnly="False" IsEnabled="{Binding model.ResumeSupport}" Minimum="1" Maximum="64" HelperContent="Connections" Text="{Binding Connections, Mode=OneWay}" ToolTip="Number of parallel connections (requires Range support)"/>
                             </Grid>
+
+                            <!-- Discrete Connections Slider (Min = Current Active, Max = 30) -->
+                            <Border CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Connections" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="ConnectionsRangeHint" Text="(Min: 1 • Max: 30)" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border HorizontalAlignment="Right" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" Padding="8,2">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock x:Name="ConnectionsValueText" Text="1" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                                <TextBlock Text=" / 30" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                    <Slider x:Name="ConnectionsSlider"
+                                            Style="{DynamicResource DiscreteSlider}"
+                                            Minimum="1"
+                                            Maximum="30"
+                                            TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            IsMoveToPointEnabled="True"
+                                            SmallChange="1"
+                                            LargeChange="1"
+                                            TickPlacement="BottomRight"
+                                            ValueChanged="ConnectionsSlider_ValueChanged"
+                                            ToolTip="Increase parallel connections (cannot be reduced below current active connections)"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 

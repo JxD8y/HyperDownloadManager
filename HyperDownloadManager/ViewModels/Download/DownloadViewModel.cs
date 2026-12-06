@@ -175,6 +175,36 @@ namespace HyperDownloadManager.ViewModels.Download
         public List<DownloadSection> Sections { get; set; } = new List<DownloadSection>();
         public int PartitionedConnections { get; set; } = 0;
 
+        public event EventHandler? SectionsChanged;
+
+        public void NotifySectionsChanged()
+        {
+            SectionsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public List<DownloadSection> GetSectionsSnapshot()
+        {
+            var raw = Sections;
+            if (raw == null || raw.Count == 0)
+                return new List<DownloadSection>();
+
+            lock (raw)
+            {
+                return raw
+                    .OrderBy(s => s.StartOffset)
+                    .Select(s => new DownloadSection
+                    {
+                        Index = s.Index,
+                        StartOffset = s.StartOffset,
+                        EndOffset = s.EndOffset,
+                        DownloadedBytes = s.DownloadedBytes,
+                        PartFilePath = s.PartFilePath,
+                        IsActive = s.IsActive
+                    })
+                    .ToList();
+            }
+        }
+
         string? _fileSavePath;
         public string? FileSavePath
         {

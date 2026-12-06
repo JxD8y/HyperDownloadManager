@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -18,7 +18,7 @@ namespace HyperDownloadManager.ViewModels.Settings
         private uint bufferSize, connections, speedLimit;
         public NetworkSettingsViewModel()
         {
-            this.BufferSize = 2042;
+            this.BufferSize = 65536;
             this.MaxConnectionsPreServer = 1;
             this.EnsureSiteReturn200 = true;
             this.ResumeAfterError = true;
@@ -32,7 +32,15 @@ namespace HyperDownloadManager.ViewModels.Settings
         public bool EnsureSiteReturn200 { get { return ensure200; } set { ensure200 = value; OnPropertyChanged(); } }
         public bool ResumeAfterError { get { return autoResume; } set { autoResume = value; OnPropertyChanged(); } }
         public uint BufferSize { get { return bufferSize; } set { bufferSize = value; OnPropertyChanged(); } }
-        public uint MaxConnectionsPreServer { get { return connections; } set { connections = value; OnPropertyChanged(); } }
+        public uint MaxConnectionsPreServer
+        {
+            get { return connections; }
+            set
+            {
+                connections = Math.Clamp(value, Download.ConfigViewModel.MinConnectionsLimit, Download.ConfigViewModel.MaxConnectionsLimit);
+                OnPropertyChanged();
+            }
+        }
         public bool CustomProxy { get { return ProxyViewModel.ContainsProxy(); } }
         public uint MaxBytePreSecond { get { return speedLimit; } set { speedLimit = value; OnPropertyChanged(); } }
         [BsonId]

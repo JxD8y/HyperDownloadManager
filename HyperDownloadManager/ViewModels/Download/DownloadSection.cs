@@ -22,5 +22,8 @@ namespace HyperDownloadManager.ViewModels.Download
 
         [BsonIgnore]
         public bool IsCompleted => EndOffset >= StartOffset && DownloadedBytes >= TotalBytes;
+
+        [BsonIgnore]
+        public bool IsActive { get; set; }
     }
 }

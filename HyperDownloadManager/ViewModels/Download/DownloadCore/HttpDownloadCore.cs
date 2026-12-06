@@ -66,14 +66,18 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             }
         }
 
-        private static HttpClientHandler CreateHandler(ProxyViewModel? proxyViewModel, uint maxConnections)
+        private static SocketsHttpHandler CreateHandler(ProxyViewModel? proxyViewModel, uint maxConnections)
         {
-            var handler = new HttpClientHandler
+            var handler = new SocketsHttpHandler
             {
                 CookieContainer = new CookieContainer(),
                 UseCookies = true,
                 AllowAutoRedirect = true,
-                MaxConnectionsPerServer = Math.Max(1, (int)maxConnections)
+                MaxConnectionsPerServer = Math.Max(1, (int)maxConnections),
+                EnableMultipleHttp2Connections = true,
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                UseProxy = false
             };
 
             if (proxyViewModel is not null)
@@ -130,7 +134,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             if (!configuredHeaders.Any())
                 configuredHeaders = CoreFactory.NecessaryHeaders;
 
-            using HttpClientHandler handler = CreateHandler(ResolveEffectiveProxy(configViewModel), configViewModel.Connections);
+            using SocketsHttpHandler handler = CreateHandler(ResolveEffectiveProxy(configViewModel), configViewModel.Connections);
             using var infoClient = new HttpClient(handler, disposeHandler: true);
             ApplyHeaders(infoClient.DefaultRequestHeaders, configuredHeaders);
 
@@ -253,7 +257,6 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 
             configuredProxy = proxyViewModel;
             resetClient();
-            httpHandler = CreateHandler(configuredProxy, ConfigViewModel.Connections);
         }
 
         private void CreateHttpClient()
@@ -347,7 +350,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                         "Server ignored the Range header and did not return 206 Partial Content.");
                 }
 
-                int bufferSize = (int)Math.Max(4096, GlobalSupervisor.NetworkSettingsViewModel?.BufferSize ?? 8192);
+                int bufferSize = (int)Math.Max(65536, GlobalSupervisor.NetworkSettingsViewModel?.BufferSize ?? 65536);
                 byte[] localBuffer = new byte[bufferSize];
                 long remaining = section.EndOffset >= 0
                     ? (section.EndOffset - currentOffset + 1)

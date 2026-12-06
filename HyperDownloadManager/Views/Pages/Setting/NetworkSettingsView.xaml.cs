@@ -90,8 +90,8 @@ namespace HyperDownloadManager.Views.Pages.Setting
             }
             this.model.EnsureSiteReturn200 = this.site200check.IsChecked ?? false;
             this.model.ResumeAfterError = this.autoresumcheck.IsChecked ?? false;
-            this.model.MaxConnectionsPreServer = uint.TryParse(this.Connectionspreserver.Text, out uint parsedConnections) && parsedConnections > 0
-                ? parsedConnections
+            this.model.MaxConnectionsPreServer = uint.TryParse(this.Connectionspreserver.Text, out uint parsedConnections)
+                ? Math.Clamp(parsedConnections, HyperDownloadManager.ViewModels.Download.ConfigViewModel.MinConnectionsLimit, HyperDownloadManager.ViewModels.Download.ConfigViewModel.MaxConnectionsLimit)
                 : 1;
             uint parsedSpeed = uint.TryParse(maxspeed.Text, out uint sp) ? sp : 0;
             if (parsedSpeed > 1)

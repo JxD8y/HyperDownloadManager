@@ -12,6 +12,9 @@ namespace HyperDownloadManager.ViewModels.Download
 {
     public class ConfigViewModel : ViewModel
     {
+        public const uint MinConnectionsLimit = 1;
+        public const uint MaxConnectionsLimit = 30;
+
         private string authUser = "", authPass = "", headers = "";
         private long maxFileSize, speedLimit;
         private uint connections;
@@ -29,7 +32,7 @@ namespace HyperDownloadManager.ViewModels.Download
             {
                 ProxyViewModel = GlobalSupervisor.NetworkSettingsViewModel.ProxyViewModel;
                 Headers = GlobalSupervisor.NetworkSettingsViewModel.Headers;
-                connections = Math.Max(1u, GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer);
+                connections = Math.Clamp(GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer, MinConnectionsLimit, MaxConnectionsLimit);
             }
             else
             {
@@ -52,7 +55,7 @@ namespace HyperDownloadManager.ViewModels.Download
             {
                 ProxyViewModel = GlobalSupervisor.NetworkSettingsViewModel.ProxyViewModel;
                 Headers = GlobalSupervisor.NetworkSettingsViewModel.Headers;
-                connections = Math.Max(1u, GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer);
+                connections = Math.Clamp(GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer, MinConnectionsLimit, MaxConnectionsLimit);
             }
             else
             {
@@ -84,8 +87,8 @@ namespace HyperDownloadManager.ViewModels.Download
                 bool connectionChanged = false;
                 if (this.UseGlobalConnections && this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
                 {
-                    uint targetConn = Math.Max(1u, netSettings.MaxConnectionsPreServer);
-                    if (this.Connections != targetConn)
+                    uint targetConn = Math.Clamp(netSettings.MaxConnectionsPreServer, GetMinimumAllowedConnections(), MaxConnectionsLimit);
+                    if (targetConn > this.Connections)
                     {
                         this.Connections = targetConn;
                         connectionChanged = true;
@@ -104,7 +107,33 @@ namespace HyperDownloadManager.ViewModels.Download
         public string Headers { get { return headers; } set { headers = value; OnPropertyChanged(); } }
         public long MaxFileSize { get { return maxFileSize; } set { maxFileSize = value; OnPropertyChanged(); } }
         public long SpeedLimit { get { return speedLimit; } set { speedLimit = value; OnPropertyChanged(); } }
-        public uint Connections { get { return connections; } set { connections = Math.Max(1u, value); OnPropertyChanged(); } }
+        public uint GetMinimumAllowedConnections()
+        {
+            if (this.model != null && !this.model.ResumeSupport && (this.model.PartitionedConnections > 0 || this.model.Sections.Count > 0))
+                return MinConnectionsLimit;
+
+            uint min = MinConnectionsLimit;
+            if (this.model != null && (this.model.PartitionedConnections > 0 || this.model.Sections.Count > 0))
+            {
+                uint activeSections = (uint)this.model.Sections.Count(s => !s.IsCompleted);
+                min = Math.Max(min, Math.Max((uint)this.model.PartitionedConnections, activeSections));
+                min = Math.Max(min, this.connections);
+            }
+            return Math.Min(min, MaxConnectionsLimit);
+        }
+
+        public uint Connections
+        {
+            get { return connections; }
+            set
+            {
+                uint minAllowed = (this.model != null && this.model.ResumeSupport && (this.model.PartitionedConnections > 0 || this.model.Sections.Count > 0))
+                    ? GetMinimumAllowedConnections()
+                    : MinConnectionsLimit;
+                connections = Math.Clamp(value, minAllowed, MaxConnectionsLimit);
+                OnPropertyChanged();
+            }
+        }
         public bool UseGlobalConnections { get { return useGlobalConnections; } set { useGlobalConnections = value; OnPropertyChanged(); } }
         public FinishType CompleteType { get { return finishType; } set { finishType = value; OnPropertyChanged(); } }
         public bool ShowFinalDialog { get { return showFinalDialog; } set { showFinalDialog = value; OnPropertyChanged(); } }
@@ -198,8 +227,13 @@ namespace HyperDownloadManager.ViewModels.Download
             this.Headers = newConfig.Headers;
             this.MaxFileSize = newConfig.MaxFileSize;
             this.SpeedLimit = newConfig.SpeedLimit;
-            this.Connections = Math.Max(1u, newConfig.Connections);
-            uint globalMax = Math.Max(1u, GlobalSupervisor.NetworkSettingsViewModel?.MaxConnectionsPreServer ?? 1u);
+
+            uint targetConn = (this.model != null && !this.model.ResumeSupport)
+                ? MinConnectionsLimit
+                : Math.Clamp(newConfig.Connections, GetMinimumAllowedConnections(), MaxConnectionsLimit);
+            this.Connections = targetConn;
+
+            uint globalMax = Math.Clamp(GlobalSupervisor.NetworkSettingsViewModel?.MaxConnectionsPreServer ?? 1u, MinConnectionsLimit, MaxConnectionsLimit);
             this.UseGlobalConnections = (this.Connections == globalMax);
             this.StartConditionInfo = newConfig.StartConditionInfo;
             this.CompleteType = newConfig.CompleteType;

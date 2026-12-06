@@ -32,7 +32,13 @@ namespace HyperDownloadManager.Utils
                 if (!string.IsNullOrEmpty(dir))
                     Directory.CreateDirectory(dir);
 
-                Stream stream = File.Open(filePath, fileMode, System.IO.FileAccess.ReadWrite, FileShare.Read);
+                Stream stream = new FileStream(
+                    filePath,
+                    fileMode,
+                    System.IO.FileAccess.ReadWrite,
+                    FileShare.Read,
+                    bufferSize: 65536,
+                    options: FileOptions.SequentialScan);
                 ThrottledStream throttledStream = new ThrottledStream(stream, maxBytePreSecond, maxFileSize, filePath);
                 lock (StreamsLock)
                 {

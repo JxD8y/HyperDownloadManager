@@ -185,9 +185,19 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             SyncSectionsFromDisk();
 
             long fileSize = model.FileSize.OriginData;
+            int minAllowedConnections = Math.Max(
+                1,
+                Math.Max(model.PartitionedConnections, model.Sections.Count(s => !s.IsCompleted)));
+
+            int clampedRequested = Math.Clamp(targetConnections, minAllowedConnections, SectionPartitioner.MaxConnections);
             int effectiveConnections = (model.ResumeSupport && fileSize > 0)
-                ? (int)Math.Clamp(targetConnections, 1, Math.Min(int.MaxValue, fileSize))
+                ? (int)Math.Clamp(clampedRequested, 1, Math.Min(SectionPartitioner.MaxConnections, fileSize))
                 : 1;
+
+            if (model.ResumeSupport && fileSize > 0 && model.ConfigViewModel != null && model.ConfigViewModel.Connections != (uint)clampedRequested)
+            {
+                model.ConfigViewModel.Connections = (uint)clampedRequested;
+            }
 
             if (!model.ResumeSupport || fileSize <= 0)
             {
@@ -224,43 +234,137 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 
             if (needsRepartition)
             {
-                model.Sections = SectionPartitioner.Repartition(
+                SectionRepartitionResult plan = SectionPartitioner.RepartitionWithMergePlan(
                     model.Sections,
                     fileSize,
                     effectiveConnections,
-                    GetPartFilePath,
-                    out List<string> obsoleteFiles);
+                    GetPartFilePath);
 
-                foreach (string obsolete in obsoleteFiles)
-                {
-                    if (!string.IsNullOrWhiteSpace(obsolete) && File.Exists(obsolete))
-                    {
-                        try { File.Delete(obsolete); } catch { }
-                    }
-                }
-
-                // Ensure sealed part files match their exact sealed byte count on disk.
-                foreach (DownloadSection section in model.Sections)
-                {
-                    if (section.IsCompleted &&
-                        !string.IsNullOrWhiteSpace(section.PartFilePath) &&
-                        File.Exists(section.PartFilePath))
-                    {
-                        var fi = new FileInfo(section.PartFilePath);
-                        if (fi.Length > section.TotalBytes)
-                        {
-                            using var fs = new FileStream(section.PartFilePath, FileMode.Open, FileAccess.Write, FileShare.None);
-                            fs.SetLength(section.TotalBytes);
-                        }
-                    }
-                }
-
+                MaterializeRepartitionedFiles(tempFolder, plan);
+                model.Sections = plan.Sections;
                 model.PartitionedConnections = effectiveConnections;
                 repartitioned = true;
                 SyncSectionsFromDisk();
             }
 
             return true;
+        }
+
+        private static void MaterializeRepartitionedFiles(string tempFolder, SectionRepartitionResult plan)
+        {
+            var keptInPlace = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var stagedToFinal = new List<(string StagePath, string FinalPath)>();
+            var sectionByIndex = plan.Sections.ToDictionary(s => s.Index);
+
+            // Phase 1: Stage any merged or relocated source slices into .hdmRepartStage files.
+            foreach (var kvp in plan.MergeSourcesBySectionIndex)
+            {
+                if (!sectionByIndex.TryGetValue(kvp.Key, out DownloadSection? targetSection))
+                    continue;
+
+                List<SectionSourceSlice> slices = kvp.Value;
+                if (slices.Count == 0)
+                    continue;
+
+                string finalPath = targetSection.PartFilePath;
+
+                if (slices.Count == 1 &&
+                    string.Equals(slices[0].SourcePath, finalPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (File.Exists(finalPath))
+                    {
+                        var fi = new FileInfo(finalPath);
+                        if (fi.Length > slices[0].ByteCount)
+                        {
+                            using var trimFs = new FileStream(finalPath, FileMode.Open, FileAccess.Write, FileShare.None);
+                            trimFs.SetLength(slices[0].ByteCount);
+                        }
+                        keptInPlace.Add(finalPath);
+                    }
+                    continue;
+                }
+
+                string stagePath = finalPath + ".hdmRepartStage";
+                if (File.Exists(stagePath))
+                    File.Delete(stagePath);
+
+                SectionSourceSlice first = slices[0];
+                if (File.Exists(first.SourcePath))
+                {
+                    File.Move(first.SourcePath, stagePath, overwrite: true);
+                    var fi = new FileInfo(stagePath);
+                    if (fi.Length > first.ByteCount)
+                    {
+                        using var trimFs = new FileStream(stagePath, FileMode.Open, FileAccess.Write, FileShare.None);
+                        trimFs.SetLength(first.ByteCount);
+                    }
+                }
+
+                if (slices.Count > 1)
+                {
+                    const int copyBufferSize = 1048576;
+                    byte[] copyBuffer = new byte[copyBufferSize];
+
+                    using (var dst = new FileStream(stagePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, copyBufferSize))
+                    {
+                        dst.Seek(0, SeekOrigin.End);
+                        for (int i = 1; i < slices.Count; i++)
+                        {
+                            SectionSourceSlice slice = slices[i];
+                            if (!File.Exists(slice.SourcePath) || slice.ByteCount <= 0)
+                                continue;
+
+                            long remaining = slice.ByteCount;
+                            using (var src = new FileStream(slice.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, copyBufferSize))
+                            {
+                                while (remaining > 0)
+                                {
+                                    int toRead = (int)Math.Min(copyBuffer.Length, remaining);
+                                    int read = src.Read(copyBuffer, 0, toRead);
+                                    if (read == 0)
+                                        break;
+                                    dst.Write(copyBuffer, 0, read);
+                                    remaining -= read;
+                                }
+                            }
+
+                            try { File.Delete(slice.SourcePath); } catch { }
+                        }
+                        dst.Flush();
+                    }
+                }
+
+                stagedToFinal.Add((stagePath, finalPath));
+            }
+
+            // Phase 2: Remove obsolete and unused part_*.part files before promoting staged files.
+            foreach (string obsolete in plan.ObsoletePartFiles)
+            {
+                if (!string.IsNullOrWhiteSpace(obsolete) &&
+                    !keptInPlace.Contains(obsolete) &&
+                    File.Exists(obsolete))
+                {
+                    try { File.Delete(obsolete); } catch { }
+                }
+            }
+
+            if (Directory.Exists(tempFolder))
+            {
+                foreach (string existingPart in Directory.GetFiles(tempFolder, "*.part"))
+                {
+                    if (!keptInPlace.Contains(existingPart))
+                    {
+                        try { File.Delete(existingPart); } catch { }
+                    }
+                }
+            }
+
+            // Phase 3: Promote staged files to their final part paths.
+            foreach ((string stagePath, string finalPath) in stagedToFinal)
+            {
+                if (File.Exists(stagePath))
+                    File.Move(stagePath, finalPath, overwrite: true);
+            }
         }
 
         public ThrottledStream OpenSectionStream(DownloadSection section, int activeWorkerCount)

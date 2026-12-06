@@ -36,6 +36,8 @@ namespace HyperDownloadManager.Views.Pages.Download
             if (this.model.ConfigViewModel?.MaxFileSize == 0)
                 this.model.ConfigViewModel.MaxFileSize = (long)UnitConverter.ToGb(this.model.DownloadedSize.OriginData) + 1;
 
+            InitializeConnectionsSlider();
+
             DownloadManager.UpdateDownload(this.model);
             switch (this.model.ConfigViewModel?.StartConditionInfo.ConditionType)
             {
@@ -94,6 +96,45 @@ namespace HyperDownloadManager.Views.Pages.Download
                 }
             }
         }
+
+        private void InitializeConnectionsSlider()
+        {
+            uint minAllowed = this.model.ConfigViewModel?.GetMinimumAllowedConnections() ?? ConfigViewModel.MinConnectionsLimit;
+            uint current = this.model.ConfigViewModel?.Connections ?? minAllowed;
+
+            if (!this.model.ResumeSupport)
+            {
+                ConnectionsSlider.Minimum = ConfigViewModel.MinConnectionsLimit;
+                ConnectionsSlider.Maximum = ConfigViewModel.MaxConnectionsLimit;
+                ConnectionsSlider.Value = ConfigViewModel.MinConnectionsLimit;
+                ConnectionsSlider.IsEnabled = false;
+                ConnectionsValueText.Text = "1";
+                ConnectionsRangeHint.Text = "(Single connection — Range unsupported)";
+                return;
+            }
+
+            minAllowed = Math.Clamp(minAllowed, ConfigViewModel.MinConnectionsLimit, ConfigViewModel.MaxConnectionsLimit);
+            current = Math.Clamp(current, minAllowed, ConfigViewModel.MaxConnectionsLimit);
+
+            ConnectionsSlider.Minimum = minAllowed;
+            ConnectionsSlider.Maximum = ConfigViewModel.MaxConnectionsLimit;
+            ConnectionsSlider.Value = current;
+            ConnectionsSlider.IsEnabled = minAllowed < ConfigViewModel.MaxConnectionsLimit;
+            ConnectionsValueText.Text = current.ToString();
+            ConnectionsRangeHint.Text = minAllowed >= ConfigViewModel.MaxConnectionsLimit
+                ? "(Max 30 reached)"
+                : $"(Min: {minAllowed} active • Max: {ConfigViewModel.MaxConnectionsLimit})";
+        }
+
+        private void ConnectionsSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (ConnectionsValueText != null)
+            {
+                int snapped = (int)Math.Round(e.NewValue);
+                ConnectionsValueText.Text = snapped.ToString();
+            }
+        }
+
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
             if (model.CurrentState == DownloadState.MergingSections)
@@ -117,15 +158,22 @@ namespace HyperDownloadManager.Views.Pages.Download
                 await DialogManager.ShowMessageBox("Invalid speed limit", MessageLevel.Error, ButtonOrder.OK, true);
                 return;
             }
-            if (!uint.TryParse(connectioncountbox.Text, out uint connections) || connections < 1)
+
+            uint minAllowed = this.model.ConfigViewModel?.GetMinimumAllowedConnections() ?? ConfigViewModel.MinConnectionsLimit;
+            uint connections = (uint)Math.Round(ConnectionsSlider.Value);
+
+            if (!model.ResumeSupport)
             {
-                await DialogManager.ShowMessageBox("Connections count must be at least 1", MessageLevel.Error, ButtonOrder.OK, true);
-                return;
+                connections = ConfigViewModel.MinConnectionsLimit;
             }
-            if (!model.ResumeSupport && connections > 1)
+            else if (connections < minAllowed || connections > ConfigViewModel.MaxConnectionsLimit)
             {
-                await DialogManager.ShowMessageBox("Server does not support Range requests; connections forced to 1.", MessageLevel.Warning, ButtonOrder.OK, true);
-                connections = 1;
+                await DialogManager.ShowMessageBox(
+                    $"Connections must be between {minAllowed} and {ConfigViewModel.MaxConnectionsLimit}.",
+                    MessageLevel.Error,
+                    ButtonOrder.OK,
+                    true);
+                return;
             }
 
             ConfigViewModel config = new ConfigViewModel();
@@ -196,6 +244,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             };
 
             this.model.ConfigViewModel?.UpdateSettingValue(config);
+            InitializeConnectionsSlider();
 
             await DialogManager.ShowMessageBox("Setting updated successfully!", MessageLevel.Info, ButtonOrder.OK, true);
         }
@@ -207,7 +256,15 @@ namespace HyperDownloadManager.Views.Pages.Download
                 if (await DialogManager.ShowMessageBox("Are you sure to reset all download's settings?", MessageLevel.Warning, ButtonOrder.YESNO, true) == MessageBoxStatus.YES)
                 {
                     ConfigViewModel config = new ConfigViewModel();
+                    if (this.model.ConfigViewModel != null)
+                    {
+                        config.Connections = Math.Clamp(
+                            config.Connections,
+                            this.model.ConfigViewModel.GetMinimumAllowedConnections(),
+                            ConfigViewModel.MaxConnectionsLimit);
+                    }
                     this.model.ConfigViewModel?.UpdateSettingValue(config);
+                    InitializeConnectionsSlider();
                     await DialogManager.ShowMessageBox("Setting reset was successful.", MessageLevel.Info, ButtonOrder.OK, true);
                 }
             }

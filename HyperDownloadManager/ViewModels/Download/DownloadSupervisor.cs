@@ -139,6 +139,7 @@ namespace HyperDownloadManager.ViewModels.Download
                         IOCore.PrepareOrRepartitionSections(targetConnections, out _);
                         DownloadManager.UpdateDownload(this.model);
                         DownloadManager.SetState(this.model, DownloadState.Paused);
+                        this.model.NotifySectionsChanged();
                     }
                 }
                 catch (Exception ex)
@@ -275,6 +276,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 IOCore.PrepareOrRepartitionSections(targetConnections, out bool repartitioned);
                 if (repartitioned)
                     DownloadManager.UpdateDownload(this.model);
+                this.model.NotifySectionsChanged();
 
                 // If all sections are already downloaded (e.g. crash right before merge), merge right away.
                 if (this.model.FileSize.OriginData > 0 &&
@@ -375,6 +377,8 @@ namespace HyperDownloadManager.ViewModels.Download
                         if (cts.IsCancellationRequested)
                             return;
 
+                        section.IsActive = true;
+                        this.model.NotifySectionsChanged();
                         ThrottledStream stream = IOCore.OpenSectionStream(section, maxParallel);
 
                         SectionDownloadResult result = await core.DownloadSectionAsync(
@@ -398,7 +402,7 @@ namespace HyperDownloadManager.ViewModels.Download
 
                                 long now = Environment.TickCount64;
                                 long prev = Interlocked.Read(ref lastUiProgressTick);
-                                if (now - prev >= 50 && Interlocked.CompareExchange(ref lastUiProgressTick, now, prev) == prev)
+                                if (now - prev >= 100 && Interlocked.CompareExchange(ref lastUiProgressTick, now, prev) == prev)
                                 {
                                     this.model.DownloadedSize = new UnitValue(total);
                                     if (this.model.FileSize.OriginData > 0)
@@ -407,6 +411,7 @@ namespace HyperDownloadManager.ViewModels.Download
                                             100f,
                                             IOUtility.CalculatePercent(total, this.model.FileSize.OriginData));
                                     }
+                                    this.model.NotifySectionsChanged();
                                 }
                             },
                             cts.Token);
@@ -427,7 +432,9 @@ namespace HyperDownloadManager.ViewModels.Download
                     }
                     finally
                     {
+                        section.IsActive = false;
                         IOCore.CloseSectionStream(section.Index);
+                        this.model.NotifySectionsChanged();
                         if (acquired)
                             workerPool.Release();
                     }
@@ -499,6 +506,7 @@ namespace HyperDownloadManager.ViewModels.Download
             this.model.RemainingTime = TimeSpan.Zero;
             this.isWorking = true;
             DownloadManager.SetState(this.model, DownloadState.MergingSections);
+            this.model.NotifySectionsChanged();
 
             try
             {
@@ -510,6 +518,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 this.isCompleted = true;
                 this.model.CurrentPercent = 100f;
                 DownloadManager.SetState(this.model, DownloadState.Completed);
+                this.model.NotifySectionsChanged();
                 DownloadManager.UpdateDownload(this.model);
 
                 switch (this.model.ConfigViewModel.CompleteType)
@@ -577,6 +586,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 this.isWorking = false;
                 this.model.CurrentSpeed = new UnitValue(0);
                 DownloadManager.SetState(this.model, DownloadState.Paused);
+                this.model.NotifySectionsChanged();
                 DownloadManager.UpdateDownload(this.model);
             }
         }
@@ -762,6 +772,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 }
 
                 this.model.DetailPage?.ChartUpdate();
+                this.model.NotifySectionsChanged();
             }
             catch { }
         }

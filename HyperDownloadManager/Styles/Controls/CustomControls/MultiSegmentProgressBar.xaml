@@ -1,0 +1,31 @@
+<UserControl x:Class="HyperDownloadManager.Styles.Controls.CustomControls.MultiSegmentProgressBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d"
+             d:DesignHeight="16" d:DesignWidth="480"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <Border CornerRadius="6"
+            Background="{DynamicResource ObsoleteBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            SnapsToDevicePixels="True">
+        <Canvas x:Name="SegmentsCanvas"
+                Background="Transparent"
+                ClipToBounds="True"
+                SizeChanged="SegmentsCanvas_SizeChanged">
+            <Canvas.OpacityMask>
+                <VisualBrush>
+                    <VisualBrush.Visual>
+                        <Border CornerRadius="5"
+                                Background="Black"
+                                Width="{Binding ActualWidth, ElementName=SegmentsCanvas}"
+                                Height="{Binding ActualHeight, ElementName=SegmentsCanvas}"/>
+                    </VisualBrush.Visual>
+                </VisualBrush>
+            </Canvas.OpacityMask>
+        </Canvas>
+    </Border>
+</UserControl>
