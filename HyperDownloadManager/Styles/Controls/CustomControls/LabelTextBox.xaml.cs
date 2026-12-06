@@ -27,6 +27,9 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
         public static readonly DependencyProperty HelperContentProperty =
             DependencyProperty.Register("HelperContent", typeof(object), typeof(LabelTextBox), new PropertyMetadata(string.Empty));
 
+        public static readonly DependencyProperty IsCompactProperty =
+            DependencyProperty.Register("IsCompact", typeof(bool), typeof(LabelTextBox), new PropertyMetadata(false));
+
         public static readonly DependencyProperty TextProperty =
             DependencyProperty.Register(
                 "Text",
@@ -58,6 +61,12 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
         {
             get { return GetValue(HelperContentProperty); }
             set { SetValue(HelperContentProperty, value); }
+        }
+
+        public bool IsCompact
+        {
+            get { return (bool)GetValue(IsCompactProperty); }
+            set { SetValue(IsCompactProperty, value); }
         }
 
         public bool IsNumericalInput

@@ -156,17 +156,22 @@
 
                     <!-- Scheduling & Limits -->
                     <StackPanel Orientation="Vertical" x:Name="Settings" Visibility="Visible">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <ComboBox Width="170" SelectedIndex="0" x:Name="StartConditionCombo">
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="175"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" SelectedIndex="0" x:Name="StartConditionCombo">
                                 <ComboBoxItem Content="No Scheduling"/>
                                 <ComboBoxItem Content="Schedule with Timer" x:Name="scheduleTimeritem"/>
                                 <ComboBoxItem Content="Schedule on Date" x:Name="scheduleDateitem"/>
                             </ComboBox>
-                            <StackPanel Orientation="Horizontal" x:Name="ConditionsSetting" VerticalAlignment="Center" Margin="8,0,0,0">
-                                <xceed:TimeSpanUpDown Minimum="00:00:00" Value="00:00:00:00" x:Name="TimerDownload" Width="120" Visibility="{Binding ElementName=scheduleTimeritem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
-                                <xceed:DateTimePicker x:Name="DatePicker" Width="210" Visibility="{Binding ElementName=scheduleDateitem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
-                            </StackPanel>
-                        </StackPanel>
+                            <Grid Grid.Column="2" x:Name="ConditionsSetting" VerticalAlignment="Center">
+                                <xceed:TimeSpanUpDown Minimum="00:00:00" Value="00:00:00:00" x:Name="TimerDownload" Visibility="{Binding ElementName=scheduleTimeritem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
+                                <xceed:DateTimePicker x:Name="DatePicker" Visibility="{Binding ElementName=scheduleDateitem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
+                            </Grid>
+                        </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

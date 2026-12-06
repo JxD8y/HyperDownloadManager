@@ -11,6 +11,24 @@
       Title="DetailDownload"
       Background="{DynamicResource BackgroundBrush}">
 
+    <Page.Resources>
+        <Style x:Key="HeaderActionBorder" TargetType="Border">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Background" Value="{DynamicResource BoxBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="5,0,10,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Page.Resources>
+
     <Grid Margin="16,12,16,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -25,27 +43,36 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Style="{DynamicResource TopStack}" Padding="10,7" x:Name="BackToMain" MouseLeftButtonDown="BackToMain_Click" ToolTip="Back to Downloads">
-                <StackPanel Orientation="Horizontal">
-                    <xico:PackIconMaterial Kind="ArrowLeft" Width="16" Height="16" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
-                    <TextBlock Text="Back" FontSize="12.5" FontWeight="SemiBold" Margin="6,0,2,0"/>
+            <!-- Left: Matching Back Action -->
+            <Border Grid.Column="0" Style="{StaticResource HeaderActionBorder}" x:Name="BackToMain" MouseLeftButtonDown="BackToMain_Click" ToolTip="Back to Downloads">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource SecondaryBrush}" Margin="0,0,8,0">
+                        <xico:PackIconMaterial Kind="ArrowLeft" Width="14" Height="14" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Downloads" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
 
+            <!-- Center: File Title + Clean Inline Status Indicator (No Pill) -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0">
-                <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,10,0">
-                    <Image Source="{Binding Icon}" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Border Width="30" Height="30" CornerRadius="7" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,10,0">
+                    <Image Source="{Binding Icon}" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <TextBlock Text="{Binding CurrentFileName}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="500" VerticalAlignment="Center"/>
-                <Border CornerRadius="999" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="9,3" Margin="12,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding CurrentState}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding CurrentState, Converter={StaticResource DownloadStatetoBrush}}"/>
-                </Border>
+                <TextBlock Text="{Binding CurrentFileName}" FontSize="14.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="430" VerticalAlignment="Center"/>
+                <Border Width="1" Height="14" Background="{DynamicResource BorderBrush}" Margin="12,0" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding CurrentState, Converter={StaticResource DownloadStatetoBrush}}"/>
+                    <TextBlock Text="{Binding CurrentState}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding CurrentState, Converter={StaticResource DownloadStatetoBrush}}" VerticalAlignment="Center"/>
+                </StackPanel>
             </StackPanel>
 
-            <Border Grid.Column="2" Style="{DynamicResource TopStack}" Padding="10,7" x:Name="NewWindow" MouseLeftButtonDown="NewWindow_Click" ToolTip="Open in Separate Window">
-                <StackPanel Orientation="Horizontal">
-                    <xico:PackIconMaterial Kind="DockWindow" Width="16" Height="16" Foreground="{DynamicResource ForegroundBrush}" VerticalAlignment="Center"/>
-                    <TextBlock Text="Pop Out" FontSize="12.5" FontWeight="SemiBold" Margin="6,0,2,0"/>
+            <!-- Right: Matching Creative Pop-Out / Float Action -->
+            <Border Grid.Column="2" Style="{StaticResource HeaderActionBorder}" Padding="10,0,5,0" x:Name="NewWindow" MouseLeftButtonDown="NewWindow_Click" ToolTip="Detach into Floating Mini Window">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Float" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}">
+                        <xico:PackIconMaterial Kind="PictureInPictureTopRight" Width="14" Height="14" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
                 </StackPanel>
             </Border>
         </Grid>

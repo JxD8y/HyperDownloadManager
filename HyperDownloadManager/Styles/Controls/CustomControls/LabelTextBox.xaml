@@ -47,7 +47,8 @@
                                            FontSize="11"
                                            FontWeight="SemiBold"
                                            Text="{Binding Path=HelperContent}"
-                                           Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                           Visibility="{Binding IsCompact, Converter={StaticResource BooltoReverseVisiblity}}"/>
                                 <Border x:Name="Border"
                                         Grid.Row="1"
                                         CornerRadius="8"
@@ -57,16 +58,33 @@
                                         Background="{DynamicResource SecondaryBrush}"
                                         BorderBrush="{DynamicResource BorderBrush}"
                                         SnapsToDevicePixels="True">
-                                    <ScrollViewer Style="{x:Null}"
-                                                  HorizontalScrollBarVisibility="Auto"
-                                                  VerticalScrollBarVisibility="Auto"
-                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                                  Margin="0"
-                                                  x:Name="PART_ContentHost"
-                                                  Foreground="{TemplateBinding Foreground}"/>
+                                    <Grid>
+                                        <TextBlock x:Name="InlinePlaceholder"
+                                                   Text="{Binding Path=HelperContent}"
+                                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                                   FontSize="12.5"
+                                                   Opacity="0.75"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False"
+                                                   Visibility="Collapsed"/>
+                                        <ScrollViewer Style="{x:Null}"
+                                                      HorizontalScrollBarVisibility="Auto"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                      Margin="0"
+                                                      x:Name="PART_ContentHost"
+                                                      Foreground="{TemplateBinding Foreground}"/>
+                                    </Grid>
                                 </Border>
                             </Grid>
                             <ControlTemplate.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsCompact}" Value="True"/>
+                                        <Condition Binding="{Binding Text}" Value=""/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="InlinePlaceholder" Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Border" Property="Background" Value="{DynamicResource HoverBrush}"/>
                                 </Trigger>

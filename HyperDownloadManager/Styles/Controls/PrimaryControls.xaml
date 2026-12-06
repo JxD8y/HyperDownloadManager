@@ -102,14 +102,16 @@
 
     <!-- Modern Icon-Only Clickable Label Style (Preserved key) -->
     <Style x:Key="ButtonicLabel" TargetType="Label">
+        <Setter Property="Width" Value="34"/>
+        <Setter Property="Height" Value="34"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Label">
                     <Border x:Name="Border"
-                            Width="34"
-                            Height="34"
+                            Width="{TemplateBinding Width}"
+                            Height="{TemplateBinding Height}"
                             CornerRadius="8"
                             BorderThickness="1"
                             BorderBrush="Transparent"
