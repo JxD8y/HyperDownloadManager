@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -19,13 +20,18 @@ namespace HyperDownloadManager.Views.Pages.Download
     /// </summary>
     public partial class DownloadDetailView : Page
     {
+        private const int ChartWindowSeconds = 20;
+        private const int MaxBufferedSamples = ChartWindowSeconds + 2;
+
         public int Id { get; private set; }
         public bool IsSeparateWindowOpen;
 
         private DownloadViewModel model = new DownloadViewModel();
         private TimeSpan sTime;
-        private double maxObservedSpeed = 1.0;
+        private readonly List<(double TimeSeconds, long RawSpeed)> recentSamples = new List<(double, long)>(MaxBufferedSamples);
         private PlotModel Plot = new PlotModel();
+        private TimeSpanAxis? xAxis;
+        private LinearAxis? yAxis;
 
         public DownloadDetailView(DownloadViewModel viewModel)
         {
@@ -38,13 +44,30 @@ namespace HyperDownloadManager.Views.Pages.Download
             speedChart.DataContext = Plot;
             speedChart.ActualController.UnbindMouseDown(OxyMouseButton.Left);
 
-            if (GlobalSupervisor.GeneralSettingsViewModel.UseChart)
-                speedChart.Visibility = Visibility.Visible;
-            else
-                speedChart.Visibility = Visibility.Collapsed;
+            UpdateChartVisibility();
 
+            this.Loaded += DownloadDetailView_Loaded;
+            this.Unloaded += DownloadDetailView_Unloaded;
+        }
+
+        private void DownloadDetailView_Loaded(object sender, RoutedEventArgs e)
+        {
+            ThemeSettingsViewModel.OnThemeChanged -= OnThemeChanged;
             ThemeSettingsViewModel.OnThemeChanged += OnThemeChanged;
-            this.Loaded += (_, _) => ApplyChartTheme();
+            UpdateChartVisibility();
+            ApplyChartTheme();
+        }
+
+        private void DownloadDetailView_Unloaded(object sender, RoutedEventArgs e)
+        {
+            ThemeSettingsViewModel.OnThemeChanged -= OnThemeChanged;
+        }
+
+        private void UpdateChartVisibility()
+        {
+            speedChart.Visibility = GlobalSupervisor.GeneralSettingsViewModel.UseChart
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         private void OnThemeChanged(object? sender, EventArgs e)
@@ -96,6 +119,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             Color borderBase = GetThemeColor("BorderBrush", Color.FromRgb(45, 53, 72));
             OxyColor gridColor = OxyColor.FromAColor(90, borderBase.ToOxyColor());
             OxyColor accentColor = GetThemeColor("PrimaryBrush", Color.FromRgb(59, 130, 246)).ToOxyColor();
+            string initialUnit = GlobalSupervisor.GeneralSettingsViewModel.UseBit ? "Kb/s" : "KB/s";
 
             PlotModel plotModel = new PlotModel
             {
@@ -107,10 +131,10 @@ namespace HyperDownloadManager.Views.Pages.Download
                 DefaultFont = "Segoe UI",
                 DefaultFontSize = 11,
                 Padding = new OxyThickness(4, 8, 8, 4),
-                PlotMargins = new OxyThickness(42, 8, 10, 24)
+                PlotMargins = new OxyThickness(48, 8, 10, 24)
             };
 
-            TimeSpanAxis xAxis = new TimeSpanAxis
+            xAxis = new TimeSpanAxis
             {
                 Position = AxisPosition.Bottom,
                 AxislineStyle = LineStyle.None,
@@ -118,13 +142,16 @@ namespace HyperDownloadManager.Views.Pages.Download
                 TicklineColor = gridColor,
                 MajorGridlineStyle = LineStyle.None,
                 MinorGridlineStyle = LineStyle.None,
+                Minimum = 0,
+                Maximum = ChartWindowSeconds,
+                MajorStep = 5,
                 TextColor = textColor,
                 IsZoomEnabled = false,
                 IsPanEnabled = false,
                 Key = "XA"
             };
 
-            LinearAxis yAxis = new LinearAxis
+            yAxis = new LinearAxis
             {
                 Position = AxisPosition.Left,
                 AxislineStyle = LineStyle.None,
@@ -136,9 +163,10 @@ namespace HyperDownloadManager.Views.Pages.Download
                 TextColor = textColor,
                 Angle = 0,
                 Minimum = 0,
-                Maximum = double.NaN,
+                Maximum = 100,
+                MajorStep = 25,
                 StringFormat = "0.##",
-                Unit = "Mb/s",
+                Unit = initialUnit,
                 IsZoomEnabled = false,
                 IsPanEnabled = false,
                 Key = "YA"
@@ -157,7 +185,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                 BrokenLineColor = OxyColors.Transparent,
                 XAxisKey = xAxis.Key,
                 YAxisKey = yAxis.Key,
-                TrackerFormatString = "{4:0.00} Mb/s"
+                TrackerFormatString = $"{{4:0.##}} {initialUnit}"
             });
 
             return plotModel;
@@ -171,23 +199,106 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         public void ChartUpdate()
         {
-            if (GlobalSupervisor.GeneralSettingsViewModel.UseChart)
-            {
-                speedChart.Dispatcher.Invoke(() =>
-                {
-                    sTime = TimeSpan.FromSeconds(sTime.TotalSeconds + 1);
-                    if (Plot.Series.Count != 0 && Plot.Series[0] is AreaSeries speedPoints)
-                    {
-                        float speed = UnitConverter.ToMb(this.model.CurrentSpeed.OriginData);
-                        if (speed > maxObservedSpeed)
-                            maxObservedSpeed = speed;
+            if (!GlobalSupervisor.GeneralSettingsViewModel.UseChart)
+                return;
 
-                        speedPoints.Points.Add(new DataPoint(sTime.TotalSeconds, speed));
-                        Plot.DefaultYAxis.Zoom(0, Math.Max(1.0, maxObservedSpeed * 1.25));
-                        Plot.InvalidatePlot(true);
+            speedChart.Dispatcher.Invoke(() =>
+            {
+                sTime = TimeSpan.FromSeconds(sTime.TotalSeconds + 1);
+                double currentSec = sTime.TotalSeconds;
+                long rawSpeed = Math.Max(0L, this.model.CurrentSpeed.OriginData);
+
+                recentSamples.Add((currentSec, rawSpeed));
+
+                // Omit points older than the 20s window (+1 anchor point for smooth spline entry) to bound memory
+                double pruneCutoff = currentSec - ChartWindowSeconds - 1;
+                while (recentSamples.Count > 0 && recentSamples[0].TimeSeconds < pruneCutoff)
+                {
+                    recentSamples.RemoveAt(0);
+                }
+                while (recentSamples.Count > MaxBufferedSamples)
+                {
+                    recentSamples.RemoveAt(0);
+                }
+
+                if (Plot.Series.Count == 0 || Plot.Series[0] is not AreaSeries speedPoints || xAxis == null || yAxis == null)
+                    return;
+
+                double windowEnd = Math.Max(ChartWindowSeconds, currentSec);
+                double windowStart = Math.Max(0, windowEnd - ChartWindowSeconds);
+
+                // Calculate peak strictly within the visible 20s window so Y-axis scales up and down dynamically
+                long windowPeakRaw = 0;
+                for (int i = 0; i < recentSamples.Count; i++)
+                {
+                    if (recentSamples[i].TimeSeconds >= windowStart && recentSamples[i].RawSpeed > windowPeakRaw)
+                    {
+                        windowPeakRaw = recentSamples[i].RawSpeed;
                     }
-                });
-            }
+                }
+
+                bool useBit = GlobalSupervisor.GeneralSettingsViewModel.UseBit;
+                (double divisor, string unitLabel) = SelectScaleUnit(windowPeakRaw, useBit);
+
+                double peakScaled = windowPeakRaw / divisor;
+                (double niceMax, double step) = ComputeDynamicYBounds(peakScaled);
+
+                speedPoints.Points.Clear();
+                for (int i = 0; i < recentSamples.Count; i++)
+                {
+                    var sample = recentSamples[i];
+                    speedPoints.Points.Add(new DataPoint(sample.TimeSeconds, sample.RawSpeed / divisor));
+                }
+                speedPoints.TrackerFormatString = $"{{4:0.##}} {unitLabel}";
+
+                xAxis.Minimum = windowStart;
+                xAxis.Maximum = windowEnd;
+                xAxis.MajorStep = 5;
+                xAxis.Reset();
+
+                yAxis.Minimum = 0;
+                yAxis.Maximum = niceMax;
+                yAxis.MajorStep = step;
+                yAxis.Unit = unitLabel;
+                yAxis.Reset();
+
+                Plot.InvalidatePlot(true);
+            });
+        }
+
+        private static (double Divisor, string UnitLabel) SelectScaleUnit(long peakRaw, bool useBit)
+        {
+            if (peakRaw >= UnitConverter.GB)
+                return (UnitConverter.GB, useBit ? "Gb/s" : "GB/s");
+            if (peakRaw >= UnitConverter.MB)
+                return (UnitConverter.MB, useBit ? "Mb/s" : "MB/s");
+
+            return (UnitConverter.KB, useBit ? "Kb/s" : "KB/s");
+        }
+
+        private static (double Max, double Step) ComputeDynamicYBounds(double scaledPeak)
+        {
+            if (scaledPeak <= 0)
+                return (100, 25);
+
+            const int targetIntervals = 4;
+            double targetMax = scaledPeak * 1.15;
+            double roughStep = targetMax / targetIntervals;
+            double magnitude = Math.Pow(10, Math.Floor(Math.Log10(roughStep)));
+            double fraction = roughStep / magnitude;
+
+            double niceFraction = fraction switch
+            {
+                <= 1.0 => 1.0,
+                <= 2.0 => 2.0,
+                <= 2.5 => 2.5,
+                <= 5.0 => 5.0,
+                _ => 10.0
+            };
+
+            double step = niceFraction * magnitude;
+            double max = Math.Ceiling(targetMax / step) * step;
+            return (max, step);
         }
 
         private void NewWindow_Click(object sender, RoutedEventArgs e)
