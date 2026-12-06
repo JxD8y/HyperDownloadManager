@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -90,11 +90,14 @@ namespace HyperDownloadManager.Views.Pages.Setting
             }
             this.model.EnsureSiteReturn200 = this.site200check.IsChecked ?? false;
             this.model.ResumeAfterError = this.autoresumcheck.IsChecked ?? false;
-            this.model.MaxConnectionsPreServer = Convert.ToUInt32(this.Connectionspreserver.Text);
-            if (Convert.ToUInt32(maxspeed.Text) != 1)
-                this.model.MaxBytePreSecond = (uint)UnitConverter.ConvertToByte(Unit.Kb, Convert.ToUInt32(maxspeed.Text));
+            this.model.MaxConnectionsPreServer = uint.TryParse(this.Connectionspreserver.Text, out uint parsedConnections) && parsedConnections > 0
+                ? parsedConnections
+                : 1;
+            uint parsedSpeed = uint.TryParse(maxspeed.Text, out uint sp) ? sp : 0;
+            if (parsedSpeed > 1)
+                this.model.MaxBytePreSecond = (uint)UnitConverter.ConvertToByte(Unit.Kb, parsedSpeed);
             else
-                this.model.MaxBytePreSecond = 1;
+                this.model.MaxBytePreSecond = parsedSpeed;
             SettingSupervisor.SaveNetSettings();
             await DialogManager.ShowMessageBox("Network settings updated successfully!", MessageLevel.Info, ButtonOrder.OK, false);
         }

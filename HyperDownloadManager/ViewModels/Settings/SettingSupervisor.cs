@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -133,6 +133,7 @@ namespace HyperDownloadManager.ViewModels.Settings
                     else
                         throw new Exception("Network Setting id was null");
                 }
+                OnSettingsChanged?.Invoke(NetworkSetting, null);
             }
             catch (Exception ex) { LogManager.Log(MessageLevel.Error, LogSection.Setting, $"Fail to Save Network Settings: {ex.Message}"); }
         }

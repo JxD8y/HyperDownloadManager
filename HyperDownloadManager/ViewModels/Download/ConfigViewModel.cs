@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -17,6 +17,7 @@ namespace HyperDownloadManager.ViewModels.Download
         private uint connections;
         private FinishType finishType;
         private bool showFinalDialog;
+        private bool useGlobalConnections = true;
         [BsonIgnore]
         public DownloadViewModel model { get; set; } = new DownloadViewModel();
         public StartConditionInfo StartConditionInfo { get; set; } = new StartConditionInfo();
@@ -28,7 +29,7 @@ namespace HyperDownloadManager.ViewModels.Download
             {
                 ProxyViewModel = GlobalSupervisor.NetworkSettingsViewModel.ProxyViewModel;
                 Headers = GlobalSupervisor.NetworkSettingsViewModel.Headers;
-                connections = GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer;
+                connections = Math.Max(1u, GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer);
             }
             else
             {
@@ -40,6 +41,7 @@ namespace HyperDownloadManager.ViewModels.Download
             SpeedLimit = 0;
             CompleteType = FinishType.None;
             ShowFinalDialog = true;
+            UseGlobalConnections = true;
         }
         public ConfigViewModel(DownloadViewModel downloadViewModel)
         {
@@ -50,7 +52,7 @@ namespace HyperDownloadManager.ViewModels.Download
             {
                 ProxyViewModel = GlobalSupervisor.NetworkSettingsViewModel.ProxyViewModel;
                 Headers = GlobalSupervisor.NetworkSettingsViewModel.Headers;
-                connections = GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer;
+                connections = Math.Max(1u, GlobalSupervisor.NetworkSettingsViewModel.MaxConnectionsPreServer);
             }
             else
             {
@@ -62,17 +64,38 @@ namespace HyperDownloadManager.ViewModels.Download
             SpeedLimit = 0;
             CompleteType = FinishType.None;
             ShowFinalDialog = true;
+            UseGlobalConnections = true;
             SettingSupervisor.OnSettingsChanged += SettingSupervisor_OnSettingsChanged;
         }
 
-        private void SettingSupervisor_OnSettingsChanged(object? sender, EventArgs? e)
+        public void BindToDownload(DownloadViewModel downloadViewModel)
         {
-            if ((sender is NetworkSettingsViewModel) && sender != null)
+            if (downloadViewModel == null)
+                return;
+            this.model = downloadViewModel;
+            SettingSupervisor.OnSettingsChanged -= SettingSupervisor_OnSettingsChanged;
+            SettingSupervisor.OnSettingsChanged += SettingSupervisor_OnSettingsChanged;
+        }
+
+        private async void SettingSupervisor_OnSettingsChanged(object? sender, EventArgs? e)
+        {
+            if (sender is NetworkSettingsViewModel netSettings && this.model != null && !this.model.IsCompleted)
             {
-                if (this.model.ResumeSupport)
+                bool connectionChanged = false;
+                if (this.UseGlobalConnections && this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
                 {
-                    this.model.Supervisor?.Stop();
-                    this.model.Supervisor?.Start(true);
+                    uint targetConn = Math.Max(1u, netSettings.MaxConnectionsPreServer);
+                    if (this.Connections != targetConn)
+                    {
+                        this.Connections = targetConn;
+                        connectionChanged = true;
+                    }
+                }
+
+                if (connectionChanged || (this.model.IsWorking && this.model.ResumeSupport))
+                {
+                    if (this.model.Supervisor != null)
+                        await this.model.Supervisor.HandleConfigChangeAsync();
                 }
             }
         }
@@ -81,9 +104,43 @@ namespace HyperDownloadManager.ViewModels.Download
         public string Headers { get { return headers; } set { headers = value; OnPropertyChanged(); } }
         public long MaxFileSize { get { return maxFileSize; } set { maxFileSize = value; OnPropertyChanged(); } }
         public long SpeedLimit { get { return speedLimit; } set { speedLimit = value; OnPropertyChanged(); } }
-        public uint Connections { get { return connections; } set { connections = value; OnPropertyChanged(); } }
+        public uint Connections { get { return connections; } set { connections = Math.Max(1u, value); OnPropertyChanged(); } }
+        public bool UseGlobalConnections { get { return useGlobalConnections; } set { useGlobalConnections = value; OnPropertyChanged(); } }
         public FinishType CompleteType { get { return finishType; } set { finishType = value; OnPropertyChanged(); } }
         public bool ShowFinalDialog { get { return showFinalDialog; } set { showFinalDialog = value; OnPropertyChanged(); } }
+
+        public ConfigViewModel Clone()
+        {
+            return new ConfigViewModel
+            {
+                AuthUser = this.AuthUser,
+                AuthPass = this.AuthPass,
+                Headers = this.Headers,
+                MaxFileSize = this.MaxFileSize,
+                SpeedLimit = this.SpeedLimit,
+                Connections = this.Connections,
+                UseGlobalConnections = this.UseGlobalConnections,
+                CompleteType = this.CompleteType,
+                ShowFinalDialog = this.ShowFinalDialog,
+                StartConditionInfo = new StartConditionInfo
+                {
+                    ConditionType = this.StartConditionInfo.ConditionType,
+                    StartAt = this.StartConditionInfo.StartAt,
+                    StartIn = this.StartConditionInfo.StartIn,
+                    DownloadId = this.StartConditionInfo.DownloadId,
+                    ContainerId = this.StartConditionInfo.ContainerId,
+                    DownloadState = this.StartConditionInfo.DownloadState
+                },
+                ProxyViewModel = this.ProxyViewModel is null ? null : new ProxyViewModel
+                {
+                    ProxyType = this.ProxyViewModel.ProxyType,
+                    ProxyAddress = this.ProxyViewModel.ProxyAddress,
+                    Port = this.ProxyViewModel.Port,
+                    User = this.ProxyViewModel.User,
+                    Pass = this.ProxyViewModel.Pass
+                }
+            };
+        }
         #region Functions
         public bool IsValid()
         {
@@ -134,22 +191,23 @@ namespace HyperDownloadManager.ViewModels.Download
         }
         public bool UpdateSettingValue(ConfigViewModel newConfig)
         {
-            DownloadManager.UpdateDownload(this.model);
+            List<object> delta = this ^ newConfig;
 
             this.AuthUser = newConfig.AuthUser;
             this.AuthPass = newConfig.AuthPass;
             this.Headers = newConfig.Headers;
             this.MaxFileSize = newConfig.MaxFileSize;
             this.SpeedLimit = newConfig.SpeedLimit;
-            this.Connections = newConfig.Connections;
+            this.Connections = Math.Max(1u, newConfig.Connections);
+            uint globalMax = Math.Max(1u, GlobalSupervisor.NetworkSettingsViewModel?.MaxConnectionsPreServer ?? 1u);
+            this.UseGlobalConnections = (this.Connections == globalMax);
             this.StartConditionInfo = newConfig.StartConditionInfo;
             this.CompleteType = newConfig.CompleteType;
             this.ShowFinalDialog = newConfig.ShowFinalDialog;
             this.ProxyViewModel = newConfig.ProxyViewModel;
             DownloadManager.UpdateDownload(this.model);
 
-            if (this.ConfigUpdated != null)
-                ConfigUpdated(this, this ^ newConfig);
+            ConfigUpdated?.Invoke(this, delta);
             return true;
         }
         #endregion

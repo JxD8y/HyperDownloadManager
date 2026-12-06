@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -48,7 +48,7 @@ namespace HyperDownloadManager.ViewModels.Download
             this.ContainerId = containerViewModel.Id;
 
             this.ConfigViewModel = configViewModel;
-            configViewModel.model = this;
+            configViewModel.BindToDownload(this);
 
             this.Supervisor = new DownloadSupervisor(this);
 
@@ -142,14 +142,23 @@ namespace HyperDownloadManager.ViewModels.Download
         [BsonIgnore]
         public bool IsWorking { get { return _working; } set { _working = value; OnPropertyChanged(); } }
         private bool _completed;
-        [BsonIgnore]
         public bool IsCompleted { get { return _completed; } set { _completed = value; OnPropertyChanged(); } }
 
         #region Network
         bool _resumable = false;
         public bool ResumeSupport { get { return _resumable; } set { _resumable = value; OnPropertyChanged(); } }
         string _url = "";
-        public string CurrentUrl { get { return _url; } set { _url = value; this.ServerName = new Uri(value).Host; OnPropertyChanged(); } }
+        public string CurrentUrl
+        {
+            get { return _url; }
+            set
+            {
+                _url = value;
+                if (Uri.TryCreate(value, UriKind.Absolute, out Uri? parsed))
+                    this.ServerName = parsed.Host;
+                OnPropertyChanged();
+            }
+        }
         public DownloadType DownloadType { get; set; } = DownloadType.HttpDownload;
         [BsonIgnore]
         public bool IsErrorOccurred { get; set; }
@@ -162,7 +171,10 @@ namespace HyperDownloadManager.ViewModels.Download
         public string ServerName { get { return serverName; } set { serverName = value; OnPropertyChanged(); } }
         #endregion
 
-        #region FilePath
+        #region FilePath & Sections
+        public List<DownloadSection> Sections { get; set; } = new List<DownloadSection>();
+        public int PartitionedConnections { get; set; } = 0;
+
         string? _fileSavePath;
         public string? FileSavePath
         {
@@ -175,23 +187,28 @@ namespace HyperDownloadManager.ViewModels.Download
                 this.CurrentSaveFileDirectory = Path.GetDirectoryName(value);
                 this.CurrentFileName = Path.GetFileName(value);
                 this.CurrentFileExtension = Path.GetExtension(value);
-                if (this.IsTempFile)
-                    CurrentFileName = CurrentFileName?.Replace($".{IOUtility.TempExtension}", "");
                 _fileSavePath = value;
+                OnPropertyChanged();
             }
         }
 
         string? _fileName;
         [BsonIgnore]
-        public string? CurrentFileName { get { return _fileName; } set { _fileName = value; OnPropertyChanged(); } }
+        public string? CurrentFileName { get { return _fileName; } set { _fileName = value; OnPropertyChanged(); OnPropertyChanged(nameof(DownloadName)); } }
         string? _fileExtension;
         [BsonIgnore]
         public string? CurrentFileExtension { get { return _fileExtension; } set { _fileExtension = value; OnPropertyChanged(); } }
         string? _saveDirectory;
         [BsonIgnore]
         public string? CurrentSaveFileDirectory { get { return _saveDirectory; } set { _saveDirectory = value; OnPropertyChanged(); } }
-        [BsonIgnore]
-        public bool IsTempFile { get { return CurrentFileExtension == '.' + IOUtility.TempExtension; } }
+
+        public string? GetTempFolderPath()
+        {
+            if (string.IsNullOrWhiteSpace(CurrentSaveFileDirectory) || string.IsNullOrWhiteSpace(CurrentFileName))
+                return null;
+
+            return Path.Combine(CurrentSaveFileDirectory, CurrentFileName);
+        }
         #endregion
 
         [BsonIgnore]

@@ -24,6 +24,8 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         private ProxyViewModel? configuredProxy;
         private List<string>? workingHeaders;
         private CancellationTokenSource? downloadCts;
+        private readonly object clientLock = new object();
+        private uint configuredConnections = 0;
         public ConfigViewModel ConfigViewModel { get; set; } = new ConfigViewModel();
         public bool IsWorking { get; set; }
         public bool Completed { get; set; }
@@ -136,6 +138,17 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             bool headSucceeded = false;
             long? resolvedLength = null;
             Uri? finalUri = uri;
+            string? suggestedFileName = null;
+
+            static string? ExtractDispositionFileName(HttpResponseMessage resp)
+            {
+                string? raw = resp.Content.Headers.ContentDisposition?.FileNameStar
+                              ?? resp.Content.Headers.ContentDisposition?.FileName;
+                if (string.IsNullOrWhiteSpace(raw))
+                    return null;
+                string cleaned = Path.GetFileName(raw.Trim().Trim('"'));
+                return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
+            }
 
             try
             {
@@ -146,6 +159,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     headSucceeded = true;
                     resolvedLength = headResp.Content.Headers.ContentLength;
                     finalUri = headResp.RequestMessage?.RequestUri ?? uri;
+                    suggestedFileName ??= ExtractDispositionFileName(headResp);
 
                     bool explicitlyDisabled = headResp.Headers.AcceptRanges.Any(v =>
                         string.Equals(v, "none", StringComparison.OrdinalIgnoreCase));
@@ -169,13 +183,28 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     acceptRange = true;
                     headSucceeded = true;
                     finalUri = rangeResp.RequestMessage?.RequestUri ?? finalUri;
+                    suggestedFileName ??= ExtractDispositionFileName(rangeResp);
                     resolvedLength ??= rangeResp.Content.Headers.ContentRange?.Length;
+                }
+                else if (rangeResp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                {
+                    using var plainRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+                    using HttpResponseMessage plainResp = await infoClient.SendAsync(plainRequest, HttpCompletionOption.ResponseHeadersRead);
+                    if (plainResp.IsSuccessStatusCode)
+                    {
+                        acceptRange = false;
+                        headSucceeded = true;
+                        finalUri = plainResp.RequestMessage?.RequestUri ?? finalUri;
+                        suggestedFileName ??= ExtractDispositionFileName(plainResp);
+                        resolvedLength ??= plainResp.Content.Headers.ContentLength;
+                    }
                 }
                 else if (rangeResp.IsSuccessStatusCode)
                 {
                     acceptRange = false;
                     headSucceeded = true;
                     finalUri = rangeResp.RequestMessage?.RequestUri ?? finalUri;
+                    suggestedFileName ??= ExtractDispositionFileName(rangeResp);
                     resolvedLength ??= rangeResp.Content.Headers.ContentLength;
                 }
             }
@@ -183,7 +212,10 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             if (headSucceeded)
             {
                 long size = resolvedLength ?? 0;
-                return new DownloadUriInfo(acceptRange, new UnitValue(size), finalUri, null);
+                var info = new DownloadUriInfo(acceptRange, new UnitValue(size), finalUri, null);
+                if (!string.IsNullOrWhiteSpace(suggestedFileName))
+                    info.FileName = suggestedFileName;
+                return info;
             }
 
             return null;
@@ -226,13 +258,149 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 
         private void CreateHttpClient()
         {
-            if (!corePrepared || httpClient == null)
+            uint desiredConnections = Math.Max(1u, ConfigViewModel.Connections);
+            lock (clientLock)
             {
-                httpClient?.Dispose();
-                httpHandler ??= CreateHandler(configuredProxy, ConfigViewModel.Connections);
-                httpClient = new HttpClient(httpHandler, disposeHandler: true);
-                ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders ?? CoreFactory.NecessaryHeaders);
-                corePrepared = true;
+                if (!corePrepared || httpClient == null || configuredConnections != desiredConnections)
+                {
+                    httpClient?.Dispose();
+                    httpHandler = CreateHandler(configuredProxy, desiredConnections);
+                    httpClient = new HttpClient(httpHandler, disposeHandler: true);
+                    ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders ?? CoreFactory.NecessaryHeaders);
+                    configuredConnections = desiredConnections;
+                    corePrepared = true;
+                }
+            }
+        }
+
+        public async Task<SectionDownloadResult> DownloadSectionAsync(
+            DownloadSection section,
+            long totalFileSize,
+            Stream outputStream,
+            Func<long, bool>? canContinue,
+            Action<int>? onBytesWritten,
+            CancellationToken cancellationToken)
+        {
+            if (section == null)
+                throw new ArgumentNullException(nameof(section));
+            if (outputStream == null)
+                throw new ArgumentNullException(nameof(outputStream));
+
+            long currentOffset = section.CurrentOffset;
+            if (section.EndOffset >= 0 && currentOffset > section.EndOffset)
+            {
+                return new SectionDownloadResult(SectionDownloadStatus.Completed, 0);
+            }
+
+            CreateHttpClient();
+            HttpClient? client = httpClient;
+            if (client == null)
+                return new SectionDownloadResult(SectionDownloadStatus.Error, 0, "HttpClient was not initialized.");
+
+            Uri targetUri = GetTargetUri();
+            bool ensure200 = GlobalSupervisor.NetworkSettingsViewModel?.EnsureSiteReturn200 ?? false;
+
+            bool useRange = ResumeSupport && (section.EndOffset >= 0 || currentOffset > 0);
+            bool expectPartialContent = useRange && (
+                currentOffset > 0 ||
+                (section.EndOffset >= 0 && totalFileSize > 0 && section.EndOffset < totalFileSize - 1));
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, targetUri);
+            if (useRange)
+            {
+                request.Headers.Range = section.EndOffset >= 0
+                    ? new RangeHeaderValue(currentOffset, section.EndOffset)
+                    : new RangeHeaderValue(currentOffset, null);
+            }
+
+            long writtenThisRun = 0;
+            try
+            {
+                using HttpResponseMessage responseMessage = await client.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken);
+
+                if (!responseMessage.IsSuccessStatusCode)
+                {
+                    return new SectionDownloadResult(
+                        SectionDownloadStatus.Error,
+                        writtenThisRun,
+                        $"Site returned HTTP {(int)responseMessage.StatusCode} ({responseMessage.StatusCode})");
+                }
+
+                if (ensure200 &&
+                    responseMessage.StatusCode != HttpStatusCode.OK &&
+                    responseMessage.StatusCode != HttpStatusCode.PartialContent)
+                {
+                    return new SectionDownloadResult(
+                        SectionDownloadStatus.Error,
+                        writtenThisRun,
+                        $"Site did not return HTTP 200/206 (returned {(int)responseMessage.StatusCode})");
+                }
+
+                if (expectPartialContent && responseMessage.StatusCode != HttpStatusCode.PartialContent)
+                {
+                    return new SectionDownloadResult(
+                        SectionDownloadStatus.Error,
+                        writtenThisRun,
+                        "Server ignored the Range header and did not return 206 Partial Content.");
+                }
+
+                int bufferSize = (int)Math.Max(4096, GlobalSupervisor.NetworkSettingsViewModel?.BufferSize ?? 8192);
+                byte[] localBuffer = new byte[bufferSize];
+                long remaining = section.EndOffset >= 0
+                    ? (section.EndOffset - currentOffset + 1)
+                    : long.MaxValue;
+
+                using Stream siteContentStream = await responseMessage.Content.ReadAsStreamAsync(cancellationToken);
+                while (remaining > 0 && !cancellationToken.IsCancellationRequested)
+                {
+                    if (canContinue != null && !canContinue(0))
+                        return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun);
+
+                    int toRead = (int)Math.Min(localBuffer.Length, remaining);
+                    int readBytes = await siteContentStream.ReadAsync(localBuffer, 0, toRead, cancellationToken);
+                    if (cancellationToken.IsCancellationRequested)
+                        return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun);
+
+                    if (readBytes == 0)
+                        break;
+
+                    if (canContinue != null && !canContinue(readBytes))
+                        return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun);
+
+                    outputStream.Write(localBuffer, 0, readBytes);
+                    section.DownloadedBytes += readBytes;
+                    remaining -= readBytes;
+                    writtenThisRun += readBytes;
+                    onBytesWritten?.Invoke(readBytes);
+                }
+
+                outputStream.Flush();
+
+                if (cancellationToken.IsCancellationRequested)
+                    return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun);
+
+                if (section.EndOffset >= 0 && remaining > 0)
+                {
+                    return new SectionDownloadResult(
+                        SectionDownloadStatus.Error,
+                        writtenThisRun,
+                        $"Stream ended early with {remaining} bytes remaining in section {section.Index}.");
+                }
+
+                return new SectionDownloadResult(SectionDownloadStatus.Completed, writtenThisRun);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                try { outputStream.Flush(); } catch { }
+                return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun);
+            }
+            catch (Exception ex)
+            {
+                try { outputStream.Flush(); } catch { }
+                return new SectionDownloadResult(SectionDownloadStatus.Error, writtenThisRun, ex.Message);
             }
         }
 

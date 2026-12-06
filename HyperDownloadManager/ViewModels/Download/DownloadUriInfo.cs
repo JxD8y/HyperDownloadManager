@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Permissions;
@@ -26,11 +26,9 @@ namespace HyperDownloadManager.ViewModels.Download
             this.Size = size;
             this.Url = url;
             this.Icon = icon;
-            this.Icon = icon;
 
-            this.FileName = System.IO.Path.GetFileName(this.Url?.LocalPath) ?? "";
-            if (GlobalSupervisor.GeneralSettingsViewModel.SaveTemp)
-                this.FileName += "." + IOUtility.TempExtension;
+            string parsedName = System.IO.Path.GetFileName(this.Url?.LocalPath) ?? "";
+            this.FileName = string.IsNullOrWhiteSpace(parsedName) ? "download" : parsedName;
         }
 
     }

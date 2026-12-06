@@ -1,4 +1,4 @@
-﻿
+
 namespace HyperDownloadManager.ViewModels.Download
 {
     public enum DownloadState
@@ -7,6 +7,8 @@ namespace HyperDownloadManager.ViewModels.Download
         Downloading,
         Paused,
         Verifying,
+        Repartitioning,
+        MergingSections,
         Error,
         AwaitingOnCondition
     }

@@ -47,9 +47,9 @@
                                     <ColumnDefinition Width="10"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <HDMControls:LabelTextBox Grid.Column="0" x:Name="maxFileSizeBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Size (GB)" Text="{Binding MaxFileSize}" ToolTip="Download stops when downloaded size reaches this value."/>
-                                <HDMControls:LabelTextBox Grid.Column="2" x:Name="maxSpeedBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Speed (KB/s)" Text="{Binding SpeedLimit}" ToolTip="-1 indicates no speed limit"/>
-                                <HDMControls:LabelTextBox Grid.Column="4" x:Name="connectioncountbox" IsNumericalInput="True" IsReadOnly="True" Minimum="0" HelperContent="Connections" Text="{Binding Connections}"/>
+                                <HDMControls:LabelTextBox Grid.Column="0" x:Name="maxFileSizeBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Size (GB)" Text="{Binding MaxFileSize, Mode=OneWay}" ToolTip="Download stops when downloaded size reaches this value."/>
+                                <HDMControls:LabelTextBox Grid.Column="2" x:Name="maxSpeedBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Speed (KB/s)" Text="{Binding SpeedLimit, Mode=OneWay}" ToolTip="0 indicates no speed limit"/>
+                                <HDMControls:LabelTextBox Grid.Column="4" x:Name="connectioncountbox" IsNumericalInput="True" IsReadOnly="False" IsEnabled="{Binding model.ResumeSupport}" Minimum="1" Maximum="64" HelperContent="Connections" Text="{Binding Connections, Mode=OneWay}" ToolTip="Number of parallel connections (requires Range support)"/>
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -86,7 +86,7 @@
                                 </ComboBox>
                             </Grid>
 
-                            <ToggleButton IsChecked="{Binding ShowFinalDialog}" x:Name="shownotificationcheck" Content="Show Completion Dialog"/>
+                            <ToggleButton IsChecked="{Binding ShowFinalDialog, Mode=OneWay}" x:Name="shownotificationcheck" Content="Show Completion Dialog"/>
                         </StackPanel>
                     </Border>
 
@@ -95,15 +95,15 @@
                     <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,0,0,14">
                         <StackPanel>
                             <HDMControls:LabelTextBox IsEnabled="False" HelperContent="URL" Text="{Binding model.CurrentUrl}" Margin="0,0,0,10"/>
-                            <HDMControls:LabelTextBox Text="{Binding Headers}" HelperContent="Request Headers" Height="110" x:Name="defheadertext" Margin="0,0,0,10"/>
+                            <HDMControls:LabelTextBox Text="{Binding Headers, Mode=OneWay}" HelperContent="Request Headers" Height="110" x:Name="defheadertext" Margin="0,0,0,10"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="10"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <HDMControls:LabelTextBox Grid.Column="0" HelperContent="Site Username" x:Name="Siteuser" Text="{Binding AuthUser}"/>
-                                <HDMControls:LabelTextBox Grid.Column="2" HelperContent="Site Password" x:Name="SitePass" Text="{Binding AuthPass}"/>
+                                <HDMControls:LabelTextBox Grid.Column="0" HelperContent="Site Username" x:Name="Siteuser" Text="{Binding AuthUser, Mode=OneWay}"/>
+                                <HDMControls:LabelTextBox Grid.Column="2" HelperContent="Site Password" x:Name="SitePass" Text="{Binding AuthPass, Mode=OneWay}"/>
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -155,7 +155,7 @@
                             <TextBlock Text="Restore Default"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="SaveButton" Style="{DynamicResource PrimaryButton}" Click="SaveButton_Click" Visibility="{Binding model.IsWorking, Converter={StaticResource BooltoReverseVisiblity}}">
+                    <Button x:Name="SaveButton" Style="{DynamicResource PrimaryButton}" Click="SaveButton_Click">
                         <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                             <xico:PackIconMaterial Kind="ContentSave" Width="15" Height="15" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
                             <TextBlock Text="Save Current" Foreground="White"/>
