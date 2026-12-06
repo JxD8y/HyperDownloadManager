@@ -8,6 +8,7 @@ using HyperDownloadManager.ViewModels.Download.Conditions;
 using HyperDownloadManager.ViewModels.Download.DownloadCore;
 using HyperDownloadManager.ViewModels.Download.DownloadIO;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -55,6 +56,78 @@ namespace HyperDownloadManager.ViewModels.Download
         private long sessionGeneration = 0;
         private volatile bool stopRequested = false;
         private int stallRestartInProgress = 0;
+        private int speedEvalInProgress = 0;
+        private DownloadSessionContext? activeSession;
+
+        private int sectionRecycleCount = 0;
+        private int tailSplitCount = 0;
+        private int adaptiveScaleUpCount = 0;
+
+        private const int MaxSectionRecycles = 5;
+
+        public bool? EnableLowSpeedRecoveryOverride { get; set; }
+        public long? LowSpeedThresholdBytesPerSecOverride { get; set; }
+        public int? LowSpeedCheckSecondsOverride { get; set; }
+        public int? LowSpeedGraceMsOverride { get; set; }
+        public bool? EnableTailSplittingOverride { get; set; }
+        public long? MinTailSplitBytesOverride { get; set; }
+        public bool? EnableAdaptiveConnectionsOverride { get; set; }
+
+        public int SectionRecycleCount => Volatile.Read(ref sectionRecycleCount);
+        public int TailSplitCount => Volatile.Read(ref tailSplitCount);
+        public int AdaptiveScaleUpCount => Volatile.Read(ref adaptiveScaleUpCount);
+
+        private bool IsLowSpeedRecoveryEnabled =>
+            EnableLowSpeedRecoveryOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.EnableLowSpeedRecovery ?? true;
+        private long EffectiveLowSpeedThreshold =>
+            LowSpeedThresholdBytesPerSecOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.LowSpeedThresholdBytesPerSec ?? (32L * 1024L);
+        private int EffectiveLowSpeedCheckSeconds =>
+            Math.Max(1, LowSpeedCheckSecondsOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.LowSpeedCheckSeconds ?? 5);
+        private int EffectiveLowSpeedGraceMs =>
+            Math.Max(0, LowSpeedGraceMsOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.LowSpeedGraceMs ?? 4000);
+        private bool IsTailSplittingEnabled =>
+            EnableTailSplittingOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.EnableTailSplitting ?? true;
+        private long EffectiveMinTailSplitBytes =>
+            Math.Max(65536L, MinTailSplitBytesOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.MinTailSplitBytes ?? (256L * 1024L));
+        private bool IsAdaptiveConnectionsEnabled =>
+            EnableAdaptiveConnectionsOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.EnableAdaptiveConnections ?? true;
+
+        private sealed class ActiveWorkerState
+        {
+            public int SlotId { get; init; }
+            public DownloadSection? CurrentSection { get; set; }
+            public long BytesWrittenTotal;
+            public long LastSampledBytes;
+            public long LastSpeedBytesPerSec;
+            public long StartedTick;
+            public long LastRecycleTick;
+            public int LowSpeedStreak;
+            public int RecycleCount;
+            public volatile bool RecycleRequested;
+            public CancellationTokenSource? CurrentAttemptCts;
+            public readonly object AttemptLock = new object();
+        }
+
+        private sealed class DownloadSessionContext
+        {
+            public required HttpDownloadCore Core { get; init; }
+            public required CancellationTokenSource SessionCts { get; init; }
+            public long ExpectedGen { get; init; }
+            public long TotalFileSize { get; init; }
+            public long MaxFileSizeBytes { get; init; }
+            public volatile bool MaxFileSizeHit;
+            public SectionDownloadResult? FirstFailure;
+            public ConcurrentQueue<DownloadSection> PendingQueue { get; } = new ConcurrentQueue<DownloadSection>();
+            public ConcurrentDictionary<int, ActiveWorkerState> ActiveWorkers { get; } = new ConcurrentDictionary<int, ActiveWorkerState>();
+            public List<Task> WorkerTasks { get; } = new List<Task>();
+            public object WorkerSpawnLock { get; } = new object();
+            public bool IsAcceptingNewWorkers = true;
+            public int NextSlotId;
+            public int NextSectionIndex;
+            public int CurrentParallelLimit;
+            public int AggregateLowSpeedStreak;
+            public long LastScaleUpTick;
+        }
 
         private long totalBytesCounter = 0;
         private long lastUiProgressTick = 0;
@@ -363,15 +436,20 @@ namespace HyperDownloadManager.ViewModels.Download
 
         private async Task RunWorkersAsync(HttpDownloadCore core, CancellationTokenSource cts, long expectedGen)
         {
+            DownloadSessionContext? session = null;
             try
             {
                 List<DownloadSection> pendingSections;
+                int nextSectionIndex;
                 lock (this.model.SectionsLock)
                 {
                     pendingSections = this.model.Sections
                         .Where(s => !s.IsCompleted)
                         .OrderBy(s => s.StartOffset)
                         .ToList();
+                    nextSectionIndex = this.model.Sections.Count > 0
+                        ? this.model.Sections.Max(s => s.Index) + 1
+                        : 0;
                 }
 
                 if (pendingSections.Count == 0)
@@ -386,94 +464,50 @@ namespace HyperDownloadManager.ViewModels.Download
                     : 1;
 
                 long maxFileSizeBytes = UnitConverter.ConvertToByte(Unit.Gb, this.model.ConfigViewModel?.MaxFileSize ?? 0);
-                bool maxFileSizeHit = false;
-                SectionDownloadResult? firstFailure = null;
 
-                using var workerPool = new SemaphoreSlim(maxParallel, maxParallel);
-                var workerTasks = new List<Task>(pendingSections.Count);
+                session = new DownloadSessionContext
+                {
+                    Core = core,
+                    SessionCts = cts,
+                    ExpectedGen = expectedGen,
+                    TotalFileSize = this.model.FileSize.OriginData,
+                    MaxFileSizeBytes = maxFileSizeBytes,
+                    NextSectionIndex = nextSectionIndex,
+                    CurrentParallelLimit = maxParallel
+                };
 
                 foreach (DownloadSection section in pendingSections)
                 {
-                    workerTasks.Add(Task.Run(async () =>
-                    {
-                        bool acquired = false;
-                        try
-                        {
-                            await workerPool.WaitAsync(cts.Token);
-                            acquired = true;
-                            if (cts.IsCancellationRequested)
-                                return;
-
-                            section.IsActive = true;
-                            this.model.NotifySectionsChanged();
-                            ThrottledStream stream = IOCore.OpenSectionStream(section, maxParallel);
-
-                            SectionDownloadResult result = await core.DownloadSectionAsync(
-                                section,
-                                this.model.FileSize.OriginData,
-                                stream,
-                                canContinue: nextBytes =>
-                                {
-                                    if (maxFileSizeBytes > 0 && Interlocked.Read(ref totalBytesCounter) + nextBytes > maxFileSizeBytes)
-                                    {
-                                        maxFileSizeHit = true;
-                                        cts.Cancel();
-                                        return false;
-                                    }
-                                    return !cts.IsCancellationRequested;
-                                },
-                                onBytesWritten: written =>
-                                {
-                                    long total = Interlocked.Add(ref totalBytesCounter, written);
-                                    ReceivedBytes = total;
-
-                                    long now = Environment.TickCount64;
-                                    long prev = Interlocked.Read(ref lastUiProgressTick);
-                                    if (now - prev >= 100 && Interlocked.CompareExchange(ref lastUiProgressTick, now, prev) == prev)
-                                    {
-                                        this.model.DownloadedSize = new UnitValue(total);
-                                        if (this.model.FileSize.OriginData > 0)
-                                        {
-                                            this.model.CurrentPercent = Math.Min(
-                                                100f,
-                                                IOUtility.CalculatePercent(total, this.model.FileSize.OriginData));
-                                        }
-                                        this.model.NotifySectionsChanged();
-                                    }
-                                },
-                                cts.Token);
-
-                            if (result.Status == SectionDownloadStatus.Error)
-                            {
-                                Interlocked.CompareExchange(ref firstFailure, result, null);
-                                cts.Cancel();
-                            }
-                        }
-                        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-                        {
-                        }
-                        catch (Exception ex)
-                        {
-                            var failure = new SectionDownloadResult(
-                                SectionDownloadStatus.Error,
-                                0,
-                                ex.Message,
-                                SectionDownloadFailureKind.NetworkOrIo);
-                            Interlocked.CompareExchange(ref firstFailure, failure, null);
-                            cts.Cancel();
-                        }
-                        finally
-                        {
-                            section.IsActive = false;
-                            IOCore.CloseSectionStream(section.Index);
-                            this.model.NotifySectionsChanged();
-                            if (acquired)
-                                workerPool.Release();
-                        }
-                    }));
+                    session.PendingQueue.Enqueue(section);
                 }
 
-                await Task.WhenAll(workerTasks);
+                Interlocked.Exchange(ref activeSession, session);
+
+                int initialWorkers = Math.Min(maxParallel, Math.Max(1, pendingSections.Count));
+                // If tail-splitting is enabled, spawn up to maxParallel workers so idle slots can split large sections right away.
+                if (IsTailSplittingEnabled && this.model.ResumeSupport && session.TotalFileSize > 0)
+                {
+                    initialWorkers = maxParallel;
+                }
+
+                TrySpawnWorkers(session, initialWorkers);
+
+                while (true)
+                {
+                    Task[] batch;
+                    lock (session.WorkerSpawnLock)
+                    {
+                        batch = session.WorkerTasks.ToArray();
+                        session.WorkerTasks.Clear();
+                        if (batch.Length == 0)
+                        {
+                            session.IsAcceptingNewWorkers = false;
+                            break;
+                        }
+                    }
+
+                    await Task.WhenAll(batch);
+                }
 
                 IOCore.CloseAllSectionStreams();
                 long finalSyncedTotal = IOCore.SyncSectionsFromDisk();
@@ -481,7 +515,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 ReceivedBytes = finalSyncedTotal;
                 DownloadManager.UpdateDownload(this.model);
 
-                if (maxFileSizeHit)
+                if (session.MaxFileSizeHit)
                 {
                     StopTimers();
                     this.isWorking = false;
@@ -497,6 +531,7 @@ namespace HyperDownloadManager.ViewModels.Download
                     return;
                 }
 
+                SectionDownloadResult? firstFailure = session.FirstFailure;
                 if (firstFailure != null)
                 {
                     StopTimers();
@@ -572,6 +607,236 @@ namespace HyperDownloadManager.ViewModels.Download
                     DownloadManager.SetState(this.model, DownloadState.Error);
                     AlertUser($"Unexpected worker error: {ex.Message}", MessageLevel.Error);
                 }
+            }
+            finally
+            {
+                if (session != null)
+                {
+                    Interlocked.CompareExchange(ref activeSession, null, session);
+                }
+                core.DisposeClients();
+            }
+        }
+
+        private bool TrySpawnWorkers(DownloadSessionContext session, int count)
+        {
+            if (count <= 0)
+                return false;
+
+            lock (session.WorkerSpawnLock)
+            {
+                if (!session.IsAcceptingNewWorkers || session.SessionCts.IsCancellationRequested)
+                    return false;
+
+                for (int i = 0; i < count; i++)
+                {
+                    int slotId = session.NextSlotId++;
+                    session.WorkerTasks.Add(Task.Run(() => RunWorkerSlotAsync(session, slotId)));
+                }
+                return true;
+            }
+        }
+
+        private bool TryAcquireNextWork(DownloadSessionContext session, out DownloadSection? section)
+        {
+            while (session.PendingQueue.TryDequeue(out DownloadSection? queued))
+            {
+                if (!queued.IsCompleted)
+                {
+                    section = queued;
+                    return true;
+                }
+            }
+
+            if (IsTailSplittingEnabled && this.model.ResumeSupport && session.TotalFileSize > 0)
+            {
+                long minSplitBytes = EffectiveMinTailSplitBytes;
+                int maxTotalSections = Math.Max(64, (int)ConfigViewModel.MaxConnectionsLimit * 4);
+
+                lock (this.model.SectionsLock)
+                {
+                    if (this.model.Sections.Count < maxTotalSections)
+                    {
+                        DownloadSection? bestCandidate = null;
+                        long bestRemaining = 0;
+
+                        foreach (DownloadSection s in this.model.Sections)
+                        {
+                            if (s.EndOffset < s.StartOffset || s.IsCompleted)
+                                continue;
+
+                            long unreserved = s.GetUnreservedRemainingBytes();
+                            if (unreserved >= minSplitBytes && unreserved > bestRemaining)
+                            {
+                                bestRemaining = unreserved;
+                                bestCandidate = s;
+                            }
+                        }
+
+                        if (bestCandidate != null)
+                        {
+                            int newIdx = session.NextSectionIndex;
+                            string newPath = IOCore.GetPartFilePath(newIdx);
+                            if (bestCandidate.TrySplitTail(minSplitBytes, newIdx, newPath, out DownloadSection? stolen) && stolen != null)
+                            {
+                                session.NextSectionIndex++;
+                                int insertPos = this.model.Sections.FindIndex(x => x.StartOffset > stolen.StartOffset);
+                                if (insertPos >= 0)
+                                    this.model.Sections.Insert(insertPos, stolen);
+                                else
+                                    this.model.Sections.Add(stolen);
+
+                                Interlocked.Increment(ref tailSplitCount);
+                                this.model.NotifySectionsChanged();
+                                section = stolen;
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            section = null;
+            return false;
+        }
+
+        private async Task RunWorkerSlotAsync(DownloadSessionContext session, int slotId)
+        {
+            var state = new ActiveWorkerState
+            {
+                SlotId = slotId,
+                StartedTick = Environment.TickCount64
+            };
+            session.ActiveWorkers[slotId] = state;
+
+            try
+            {
+                while (!session.SessionCts.IsCancellationRequested)
+                {
+                    if (!TryAcquireNextWork(session, out DownloadSection? section) || section == null)
+                        break;
+
+                    if (section.IsCompleted)
+                        continue;
+
+                    state.CurrentSection = section;
+                    state.LowSpeedStreak = 0;
+                    state.RecycleRequested = false;
+                    state.StartedTick = Environment.TickCount64;
+                    section.IsActive = true;
+                    this.model.NotifySectionsChanged();
+
+                    try
+                    {
+                        while (!session.SessionCts.IsCancellationRequested && !section.IsCompleted)
+                        {
+                            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(session.SessionCts.Token);
+                            lock (state.AttemptLock)
+                            {
+                                state.CurrentAttemptCts = attemptCts;
+                            }
+
+                            SectionDownloadResult result;
+                            try
+                            {
+                                ThrottledStream stream = IOCore.OpenSectionStream(section, Math.Max(1, session.CurrentParallelLimit));
+
+                                result = await session.Core.DownloadSectionAsync(
+                                    section,
+                                    session.TotalFileSize,
+                                    stream,
+                                    canContinue: nextBytes =>
+                                    {
+                                        if (session.MaxFileSizeBytes > 0 &&
+                                            Interlocked.Read(ref totalBytesCounter) + nextBytes > session.MaxFileSizeBytes)
+                                        {
+                                            session.MaxFileSizeHit = true;
+                                            session.SessionCts.Cancel();
+                                            return false;
+                                        }
+                                        return !attemptCts.IsCancellationRequested;
+                                    },
+                                    onBytesWritten: written =>
+                                    {
+                                        Interlocked.Add(ref state.BytesWrittenTotal, written);
+                                        long total = Interlocked.Add(ref totalBytesCounter, written);
+                                        ReceivedBytes = total;
+
+                                        long now = Environment.TickCount64;
+                                        long prev = Interlocked.Read(ref lastUiProgressTick);
+                                        if (now - prev >= 100 && Interlocked.CompareExchange(ref lastUiProgressTick, now, prev) == prev)
+                                        {
+                                            this.model.DownloadedSize = new UnitValue(total);
+                                            if (session.TotalFileSize > 0)
+                                            {
+                                                this.model.CurrentPercent = Math.Min(
+                                                    100f,
+                                                    IOUtility.CalculatePercent(total, session.TotalFileSize));
+                                            }
+                                            this.model.NotifySectionsChanged();
+                                        }
+                                    },
+                                    attemptCts.Token,
+                                    slotId);
+                            }
+                            finally
+                            {
+                                lock (state.AttemptLock)
+                                {
+                                    state.CurrentAttemptCts = null;
+                                }
+                            }
+
+                            if (result.Status == SectionDownloadStatus.Cancelled &&
+                                state.RecycleRequested &&
+                                !session.SessionCts.IsCancellationRequested)
+                            {
+                                IOCore.CloseSectionStream(section.Index);
+                                session.Core.RecycleConnection(slotId);
+                                state.RecycleRequested = false;
+                                state.LowSpeedStreak = 0;
+                                state.StartedTick = Environment.TickCount64;
+                                LogManager.Log(
+                                    MessageLevel.Info,
+                                    LogSection.Download,
+                                    $"Recycled slow connection (slot {slotId}, section {section.Index}) for '{this.model.DownloadName}'.");
+                                continue;
+                            }
+
+                            if (result.Status == SectionDownloadStatus.Error)
+                            {
+                                Interlocked.CompareExchange(ref session.FirstFailure, result, null);
+                                session.SessionCts.Cancel();
+                            }
+
+                            break;
+                        }
+                    }
+                    catch (OperationCanceledException) when (session.SessionCts.IsCancellationRequested)
+                    {
+                    }
+                    catch (Exception ex)
+                    {
+                        var failure = new SectionDownloadResult(
+                            SectionDownloadStatus.Error,
+                            0,
+                            ex.Message,
+                            SectionDownloadFailureKind.NetworkOrIo);
+                        Interlocked.CompareExchange(ref session.FirstFailure, failure, null);
+                        session.SessionCts.Cancel();
+                    }
+                    finally
+                    {
+                        section.IsActive = false;
+                        state.CurrentSection = null;
+                        IOCore.CloseSectionStream(section.Index);
+                        this.model.NotifySectionsChanged();
+                    }
+                }
+            }
+            finally
+            {
+                session.ActiveWorkers.TryRemove(slotId, out _);
             }
         }
 
@@ -918,8 +1183,185 @@ namespace HyperDownloadManager.ViewModels.Download
 
                 this.model.DetailPage?.ChartUpdate();
                 this.model.NotifySectionsChanged();
+
+                DownloadSessionContext? session = activeSession;
+                if (session != null && !stopRequested)
+                {
+                    EvaluateSpeedRecoveryAndScaling(session, bytesDelta);
+                }
             }
             catch { }
+        }
+
+        private void EvaluateSpeedRecoveryAndScaling(DownloadSessionContext session, long aggregateBytesDelta)
+        {
+            if (Interlocked.CompareExchange(ref speedEvalInProgress, 1, 0) != 0)
+                return;
+
+            try
+            {
+                if (session.SessionCts.IsCancellationRequested || stopRequested)
+                    return;
+
+                ActiveWorkerState[] workers = session.ActiveWorkers.Values.ToArray();
+                if (workers.Length == 0)
+                    return;
+
+                long speedLimitKb = this.model.ConfigViewModel?.SpeedLimit ?? 0;
+                long userCapBytesPerSec = speedLimitKb > 0 ? UnitConverter.ConvertToByte(Unit.Kb, speedLimitKb) : 0;
+
+                // If the user's configured speed cap is actively throttling throughput, do not treat it as a slow server.
+                if (userCapBytesPerSec > 0 && aggregateBytesDelta >= (long)(userCapBytesPerSec * 0.5))
+                {
+                    foreach (ActiveWorkerState w in workers)
+                        w.LowSpeedStreak = 0;
+                    session.AggregateLowSpeedStreak = 0;
+                    return;
+                }
+
+                long now = Environment.TickCount64;
+                int graceMs = EffectiveLowSpeedGraceMs;
+                int checkSeconds = EffectiveLowSpeedCheckSeconds;
+                long absThreshold = EffectiveLowSpeedThreshold;
+                if (userCapBytesPerSec > 0 && absThreshold > 0)
+                {
+                    absThreshold = Math.Min(absThreshold, Math.Max(1024L, (userCapBytesPerSec / Math.Max(1, workers.Length)) / 2));
+                }
+
+                int pastGraceCount = 0;
+                long pastGraceSpeedSum = 0;
+                var workerDeltas = new (ActiveWorkerState State, long Delta, bool PastGrace)[workers.Length];
+
+                for (int i = 0; i < workers.Length; i++)
+                {
+                    ActiveWorkerState state = workers[i];
+                    long totalWritten = Interlocked.Read(ref state.BytesWrittenTotal);
+                    long delta = Math.Max(0L, totalWritten - state.LastSampledBytes);
+                    state.LastSampledBytes = totalWritten;
+                    state.LastSpeedBytesPerSec = delta;
+
+                    bool pastGrace = state.CurrentSection != null && (now - state.StartedTick) >= graceMs;
+                    workerDeltas[i] = (state, delta, pastGrace);
+
+                    if (pastGrace)
+                    {
+                        pastGraceCount++;
+                        pastGraceSpeedSum += delta;
+                    }
+                }
+
+                if (pastGraceCount == 0)
+                    return;
+
+                double avgSiblingSpeed = (double)pastGraceSpeedSum / pastGraceCount;
+                bool lowSpeedRecoveryEnabled = IsLowSpeedRecoveryEnabled && this.model.ResumeSupport;
+
+                foreach (var item in workerDeltas)
+                {
+                    if (!item.PastGrace)
+                        continue;
+
+                    ActiveWorkerState state = item.State;
+                    long delta = item.Delta;
+
+                    bool belowAbsolute = absThreshold > 0 && delta < absThreshold;
+                    bool belowRelative = pastGraceCount >= 2 &&
+                                         avgSiblingSpeed >= Math.Max(256L * 1024L, absThreshold * 4) &&
+                                         delta < (long)(avgSiblingSpeed * 0.15);
+
+                    if (belowAbsolute || belowRelative)
+                    {
+                        state.LowSpeedStreak++;
+                        if (lowSpeedRecoveryEnabled &&
+                            state.LowSpeedStreak >= checkSeconds &&
+                            state.RecycleCount < MaxSectionRecycles &&
+                            !state.RecycleRequested)
+                        {
+                            long backoffMs = 3000L << Math.Min(3, state.RecycleCount);
+                            if (state.LastRecycleTick == 0 || (now - state.LastRecycleTick) >= backoffMs)
+                            {
+                                state.RecycleCount++;
+                                state.LowSpeedStreak = 0;
+                                state.LastRecycleTick = now;
+                                state.RecycleRequested = true;
+                                Interlocked.Increment(ref sectionRecycleCount);
+
+                                lock (state.AttemptLock)
+                                {
+                                    try { state.CurrentAttemptCts?.Cancel(); } catch (ObjectDisposedException) { }
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        state.LowSpeedStreak = 0;
+                    }
+                }
+
+                if (IsAdaptiveConnectionsEnabled &&
+                    this.model.ResumeSupport &&
+                    session.TotalFileSize > 0 &&
+                    userCapBytesPerSec == 0 &&
+                    absThreshold > 0 &&
+                    session.CurrentParallelLimit < ConfigViewModel.MaxConnectionsLimit)
+                {
+                    long aggregateTarget = absThreshold * Math.Max(1, pastGraceCount);
+                    if (aggregateBytesDelta < aggregateTarget)
+                    {
+                        session.AggregateLowSpeedStreak++;
+                        if (session.AggregateLowSpeedStreak >= checkSeconds &&
+                            (session.LastScaleUpTick == 0 || (now - session.LastScaleUpTick) >= 6000))
+                        {
+                            long totalRemainingUnreserved = 0;
+                            long minSplit = EffectiveMinTailSplitBytes;
+                            lock (this.model.SectionsLock)
+                            {
+                                foreach (DownloadSection s in this.model.Sections)
+                                {
+                                    if (!s.IsCompleted && s.EndOffset >= s.StartOffset)
+                                        totalRemainingUnreserved += s.GetUnreservedRemainingBytes();
+                                }
+                            }
+
+                            if (totalRemainingUnreserved >= minSplit * 2)
+                            {
+                                int step = Math.Min(4, (int)ConfigViewModel.MaxConnectionsLimit - session.CurrentParallelLimit);
+                                if (step > 0 && TrySpawnWorkers(session, step))
+                                {
+                                    session.CurrentParallelLimit += step;
+                                    session.AggregateLowSpeedStreak = 0;
+                                    session.LastScaleUpTick = now;
+
+                                    lock (this.model.SectionsLock)
+                                    {
+                                        this.model.PartitionedConnections = session.CurrentParallelLimit;
+                                    }
+
+                                    if (this.model.ConfigViewModel != null)
+                                    {
+                                        this.model.ConfigViewModel.Connections = (uint)session.CurrentParallelLimit;
+                                    }
+
+                                    Interlocked.Increment(ref adaptiveScaleUpCount);
+                                    LogManager.Log(
+                                        MessageLevel.Info,
+                                        LogSection.Download,
+                                        $"Adaptively scaled connections to {session.CurrentParallelLimit} for '{this.model.DownloadName}'.");
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        session.AggregateLowSpeedStreak = 0;
+                    }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref speedEvalInProgress, 0);
+            }
         }
         private async Task RestartStalledDownloadAsync(long expectedGen)
         {

@@ -14,6 +14,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
     {
         #region Properties
         private int FSID = -1;
+        private readonly SharedRateLimiter sharedRateLimiter = new SharedRateLimiter(0);
         private readonly ConcurrentDictionary<int, (int StreamId, ThrottledStream Stream)> sectionStreams =
             new ConcurrentDictionary<int, (int StreamId, ThrottledStream Stream)>();
 
@@ -464,10 +465,21 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             }
         }
 
+        public void RefreshRateLimit()
+        {
+            long speedLimitKb = model.ConfigViewModel?.SpeedLimit ?? 0;
+            long speedLimitBytesPerSec = speedLimitKb > 0
+                ? UnitConverter.ConvertToByte(Unit.Kb, speedLimitKb)
+                : 0;
+            sharedRateLimiter.UpdateRate(speedLimitBytesPerSec);
+        }
+
         public ThrottledStream OpenSectionStream(DownloadSection section, int activeWorkerCount)
         {
             if (section == null)
                 throw new ArgumentNullException(nameof(section));
+
+            RefreshRateLimit();
 
             if (sectionStreams.TryGetValue(section.Index, out var existing))
             {
@@ -485,14 +497,9 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 CloseSectionStream(section.Index);
             }
 
-            long speedLimitKb = model.ConfigViewModel?.SpeedLimit ?? 0;
-            long speedLimitBytesPerSec = speedLimitKb > 0
-                ? UnitConverter.ConvertToByte(Unit.Kb, speedLimitKb) / Math.Max(1, activeWorkerCount)
-                : 0;
-
             ThrottledStream? stream = IOUtility.CreateStream(
                 section.PartFilePath,
-                speedLimitBytesPerSec,
+                sharedRateLimiter,
                 maxFileSize: 0,
                 FileMode.OpenOrCreate);
 

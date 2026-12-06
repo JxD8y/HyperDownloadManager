@@ -27,6 +27,21 @@ namespace HyperDownloadManager.Utils
         public const string TempExtension = "hdmTemp";
         public static ThrottledStream? CreateStream(string filePath, long maxBytePreSecond, long maxFileSize, FileMode fileMode)
         {
+            return CreateStreamInternal(filePath, maxBytePreSecond, null, maxFileSize, fileMode);
+        }
+
+        public static ThrottledStream? CreateStream(string filePath, SharedRateLimiter rateLimiter, long maxFileSize, FileMode fileMode)
+        {
+            return CreateStreamInternal(filePath, 0, rateLimiter, maxFileSize, fileMode);
+        }
+
+        private static ThrottledStream? CreateStreamInternal(
+            string filePath,
+            long maxBytePreSecond,
+            SharedRateLimiter? rateLimiter,
+            long maxFileSize,
+            FileMode fileMode)
+        {
             string? dir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
@@ -38,7 +53,9 @@ namespace HyperDownloadManager.Utils
                 FileShare.Read,
                 bufferSize: 65536,
                 options: FileOptions.SequentialScan | FileOptions.Asynchronous);
-            ThrottledStream throttledStream = new ThrottledStream(stream, maxBytePreSecond, maxFileSize, filePath);
+            ThrottledStream throttledStream = rateLimiter != null
+                ? new ThrottledStream(stream, rateLimiter, maxFileSize, filePath)
+                : new ThrottledStream(stream, maxBytePreSecond, maxFileSize, filePath);
             lock (StreamsLock)
             {
                 int id;

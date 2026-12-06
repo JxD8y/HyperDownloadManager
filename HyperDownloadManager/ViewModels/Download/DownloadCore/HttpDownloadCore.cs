@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -26,6 +27,9 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         private CancellationTokenSource? downloadCts;
         private readonly object clientLock = new object();
         private readonly object identityLock = new object();
+        private readonly CookieContainer sharedCookieContainer = new CookieContainer();
+        private readonly ConcurrentDictionary<int, (HttpClient Client, HttpMessageHandler Handler)> slotClients =
+            new ConcurrentDictionary<int, (HttpClient Client, HttpMessageHandler Handler)>();
         private uint configuredConnections = 0;
         public ConfigViewModel ConfigViewModel { get; set; } = new ConfigViewModel();
         public bool IsWorking { get; set; }
@@ -67,17 +71,22 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             }
         }
 
-        private static SocketsHttpHandler CreateHandler(ProxyViewModel? proxyViewModel, uint maxConnections, ConfigViewModel? configViewModel = null)
+        private static SocketsHttpHandler CreateHandler(
+            ProxyViewModel? proxyViewModel,
+            uint maxConnections,
+            ConfigViewModel? configViewModel = null,
+            CookieContainer? sharedCookies = null,
+            bool forceSeparateTcp = false)
         {
             var handler = new SocketsHttpHandler
             {
-                CookieContainer = new CookieContainer(),
+                CookieContainer = sharedCookies ?? new CookieContainer(),
                 UseCookies = true,
                 AllowAutoRedirect = true,
                 MaxConnectionsPerServer = Math.Max(1, (int)maxConnections),
-                EnableMultipleHttp2Connections = true,
+                EnableMultipleHttp2Connections = !forceSeparateTcp,
                 ConnectTimeout = TimeSpan.FromSeconds(15),
-                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                PooledConnectionLifetime = forceSeparateTcp ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(10),
                 UseProxy = false
             };
 
@@ -295,6 +304,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             {
                 ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders);
             }
+
+            foreach (var entry in slotClients.Values)
+            {
+                ApplyHeaders(entry.Client.DefaultRequestHeaders, workingHeaders);
+            }
         }
 
         public void TunnelBy(ProxyViewModel? proxyViewModel)
@@ -316,7 +330,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             {
                 if (!corePrepared || httpClient == null)
                 {
-                    httpHandler = CreateHandler(configuredProxy, desiredConnections, ConfigViewModel);
+                    httpHandler = CreateHandler(configuredProxy, desiredConnections, ConfigViewModel, sharedCookieContainer);
                     httpClient = new HttpClient(httpHandler, disposeHandler: true);
                     ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders ?? CoreFactory.NecessaryHeaders);
                     configuredConnections = desiredConnections;
@@ -325,7 +339,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 else if (!IsWorking && configuredConnections != desiredConnections)
                 {
                     httpClient.Dispose();
-                    httpHandler = CreateHandler(configuredProxy, desiredConnections, ConfigViewModel);
+                    httpHandler = CreateHandler(configuredProxy, desiredConnections, ConfigViewModel, sharedCookieContainer);
                     httpClient = new HttpClient(httpHandler, disposeHandler: true);
                     ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders ?? CoreFactory.NecessaryHeaders);
                     configuredConnections = desiredConnections;
@@ -333,6 +347,83 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 }
 
                 return httpClient;
+            }
+        }
+
+        private HttpClient GetOrCreateSlotClient(int connectionSlot)
+        {
+            if (connectionSlot < 0)
+                return GetOrCreateHttpClient();
+
+            bool forceSeparate = GlobalSupervisor.NetworkSettingsViewModel?.ForceSeparateTcpConnections ?? true;
+            lock (clientLock)
+            {
+                if (slotClients.TryGetValue(connectionSlot, out var existing))
+                    return existing.Client;
+
+                SocketsHttpHandler handler = CreateHandler(
+                    configuredProxy,
+                    maxConnections: 1,
+                    ConfigViewModel,
+                    sharedCookieContainer,
+                    forceSeparateTcp: forceSeparate);
+                var client = new HttpClient(handler, disposeHandler: true);
+                ApplyHeaders(client.DefaultRequestHeaders, workingHeaders ?? CoreFactory.NecessaryHeaders);
+                slotClients[connectionSlot] = (client, handler);
+                return client;
+            }
+        }
+
+        public void RecycleConnection(int connectionSlot)
+        {
+            if (connectionSlot < 0)
+            {
+                lock (clientLock)
+                {
+                    try { httpClient?.Dispose(); } catch { }
+                    httpClient = null;
+                    httpHandler = null;
+                    corePrepared = false;
+                }
+                return;
+            }
+
+            (HttpClient Client, HttpMessageHandler Handler) removed = default;
+            bool hasRemoved = false;
+            lock (clientLock)
+            {
+                hasRemoved = slotClients.TryRemove(connectionSlot, out removed);
+            }
+
+            if (hasRemoved)
+            {
+                try { removed.Client.Dispose(); } catch { }
+            }
+        }
+
+        public void DisposeClients()
+        {
+            List<HttpClient> toDispose = new List<HttpClient>();
+            lock (clientLock)
+            {
+                if (httpClient != null)
+                {
+                    toDispose.Add(httpClient);
+                    httpClient = null;
+                    httpHandler = null;
+                    corePrepared = false;
+                }
+
+                foreach (var entry in slotClients.Values)
+                {
+                    toDispose.Add(entry.Client);
+                }
+                slotClients.Clear();
+            }
+
+            foreach (HttpClient client in toDispose)
+            {
+                try { client.Dispose(); } catch { }
             }
         }
 
@@ -479,7 +570,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             return null;
         }
 
-        public async Task<SectionDownloadResult> DownloadSectionAsync(
+        public Task<SectionDownloadResult> DownloadSectionAsync(
             DownloadSection section,
             long totalFileSize,
             Stream outputStream,
@@ -487,30 +578,58 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             Action<int>? onBytesWritten,
             CancellationToken cancellationToken)
         {
+            return DownloadSectionAsync(
+                section,
+                totalFileSize,
+                outputStream,
+                canContinue,
+                onBytesWritten,
+                cancellationToken,
+                connectionSlot: -1);
+        }
+
+        public async Task<SectionDownloadResult> DownloadSectionAsync(
+            DownloadSection section,
+            long totalFileSize,
+            Stream outputStream,
+            Func<long, bool>? canContinue,
+            Action<int>? onBytesWritten,
+            CancellationToken cancellationToken,
+            int connectionSlot)
+        {
             if (section == null)
                 throw new ArgumentNullException(nameof(section));
             if (outputStream == null)
                 throw new ArgumentNullException(nameof(outputStream));
 
             long currentOffset = section.CurrentOffset;
-            if (section.EndOffset >= 0 && currentOffset > section.EndOffset)
+            long initialEndOffset = section.EndOffset;
+            if (initialEndOffset >= 0 && currentOffset > initialEndOffset)
             {
                 return new SectionDownloadResult(SectionDownloadStatus.Completed, 0);
             }
 
-            HttpClient client = GetOrCreateHttpClient();
+            HttpClient client = GetOrCreateSlotClient(connectionSlot);
             Uri targetUri = GetTargetUri();
 
-            bool useRange = ResumeSupport && (section.EndOffset >= 0 || currentOffset > 0);
+            bool useRange = ResumeSupport && (initialEndOffset >= 0 || currentOffset > 0);
             bool expectPartialContent = useRange && (
                 currentOffset > 0 ||
-                (section.EndOffset >= 0 && totalFileSize > 0 && section.EndOffset < totalFileSize - 1));
+                (initialEndOffset >= 0 && totalFileSize > 0 && initialEndOffset < totalFileSize - 1));
 
             using var request = new HttpRequestMessage(HttpMethod.Get, targetUri);
+            bool preferHttp11 = (GlobalSupervisor.NetworkSettingsViewModel?.ForceSeparateTcpConnections ?? true) &&
+                                (connectionSlot >= 0 || (ConfigViewModel?.Connections ?? 1) > 1);
+            if (preferHttp11)
+            {
+                request.Version = HttpVersion.Version11;
+                request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+            }
+
             if (useRange)
             {
-                request.Headers.Range = section.EndOffset >= 0
-                    ? new RangeHeaderValue(currentOffset, section.EndOffset)
+                request.Headers.Range = initialEndOffset >= 0
+                    ? new RangeHeaderValue(currentOffset, initialEndOffset)
                     : new RangeHeaderValue(currentOffset, null);
 
                 DownloadViewModel? model = ConfigViewModel?.model;
@@ -528,6 +647,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             }
 
             long writtenThisRun = 0;
+            section.BeginWriteSession();
             try
             {
                 using HttpResponseMessage responseMessage = await client.SendAsync(
@@ -554,9 +674,17 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     16384u,
                     4u * 1024u * 1024u);
                 byte[] localBuffer = new byte[configuredBuffer];
-                long remaining = section.EndOffset >= 0
-                    ? (section.EndOffset - currentOffset + 1)
-                    : (expectedResponseWriteBytes ?? long.MaxValue);
+
+                long ComputeRemaining()
+                {
+                    if (section.EndOffset >= 0)
+                        return section.GetUnreservedRemainingBytes();
+                    return expectedResponseWriteBytes.HasValue
+                        ? Math.Max(0L, expectedResponseWriteBytes.Value - writtenThisRun)
+                        : long.MaxValue;
+                }
+
+                long remaining = ComputeRemaining();
 
                 using Stream siteContentStream = await responseMessage.Content.ReadAsStreamAsync(cancellationToken);
                 while (remaining > 0 && !cancellationToken.IsCancellationRequested)
@@ -572,15 +700,22 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     if (readBytes == 0)
                         break;
 
-                    if (canContinue != null && !canContinue(readBytes))
+                    int bytesToWrite = section.ReserveWriteBytes(readBytes);
+                    if (bytesToWrite <= 0)
+                        break;
+
+                    if (canContinue != null && !canContinue(bytesToWrite))
                         return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
 
-                    await outputStream.WriteAsync(localBuffer.AsMemory(0, readBytes), cancellationToken);
-                    section.DownloadedBytes += readBytes;
-                    if (remaining != long.MaxValue)
-                        remaining -= readBytes;
-                    writtenThisRun += readBytes;
-                    onBytesWritten?.Invoke(readBytes);
+                    await outputStream.WriteAsync(localBuffer.AsMemory(0, bytesToWrite), cancellationToken);
+                    section.CommitWriteBytes(bytesToWrite);
+                    writtenThisRun += bytesToWrite;
+                    onBytesWritten?.Invoke(bytesToWrite);
+
+                    if (bytesToWrite < readBytes)
+                        break;
+
+                    remaining = ComputeRemaining();
                 }
 
                 await outputStream.FlushAsync(cancellationToken);
@@ -588,16 +723,20 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 if (cancellationToken.IsCancellationRequested)
                     return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
 
-                if (section.EndOffset >= 0 && remaining > 0)
+                long endAfterLoop = section.EndOffset;
+                if (endAfterLoop >= 0)
                 {
-                    return new SectionDownloadResult(
-                        SectionDownloadStatus.Error,
-                        writtenThisRun,
-                        $"Stream ended early with {remaining} bytes remaining in section {section.Index}.",
-                        SectionDownloadFailureKind.StreamTruncated);
+                    long remainingBytes = Math.Max(0L, endAfterLoop - section.CurrentOffset + 1);
+                    if (remainingBytes > 0)
+                    {
+                        return new SectionDownloadResult(
+                            SectionDownloadStatus.Error,
+                            writtenThisRun,
+                            $"Stream ended early with {remainingBytes} bytes remaining in section {section.Index}.",
+                            SectionDownloadFailureKind.StreamTruncated);
+                    }
                 }
-
-                if (section.EndOffset < 0 && expectedResponseWriteBytes.HasValue && writtenThisRun < expectedResponseWriteBytes.Value)
+                else if (expectedResponseWriteBytes.HasValue && writtenThisRun < expectedResponseWriteBytes.Value)
                 {
                     return new SectionDownloadResult(
                         SectionDownloadStatus.Error,
@@ -621,6 +760,10 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     writtenThisRun,
                     ex.Message,
                     SectionDownloadFailureKind.NetworkOrIo);
+            }
+            finally
+            {
+                section.ResetReservation();
             }
         }
 
@@ -858,10 +1001,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         {
             if (!IsWorking)
             {
-                this.httpClient?.Dispose();
-                this.httpClient = null;
-                this.httpHandler = null;
-                corePrepared = false;
+                DisposeClients();
             }
         }
     }

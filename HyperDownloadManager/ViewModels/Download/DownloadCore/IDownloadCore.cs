@@ -48,6 +48,16 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             Func<long, bool>? canContinue,
             Action<int>? onBytesWritten,
             CancellationToken cancellationToken);
+        public Task<SectionDownloadResult> DownloadSectionAsync(
+            DownloadSection section,
+            long totalFileSize,
+            Stream outputStream,
+            Func<long, bool>? canContinue,
+            Action<int>? onBytesWritten,
+            CancellationToken cancellationToken,
+            int connectionSlot);
+        public void RecycleConnection(int connectionSlot);
+        public void DisposeClients();
         public Task<byte[]?> GetBytes(int offset, int length);
         public void TunnelBy(ProxyViewModel? proxyViewModel);
         public void Pause();

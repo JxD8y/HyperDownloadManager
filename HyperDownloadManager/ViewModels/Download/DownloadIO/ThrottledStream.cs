@@ -14,6 +14,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
         private readonly Stream parent;
         public readonly long maxBytesPerSecond;
         public readonly long maxFileSize;
+        private readonly SharedRateLimiter? sharedLimiter;
         private readonly IScheduler scheduler;
         private readonly IStopwatch stopwatch;
         public bool Disposed { get; set; }
@@ -72,9 +73,25 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             : this(parent, maxBytesPerSecond, maxFile, filePath, Scheduler.Default)
         {
         }
+
+        public ThrottledStream(Stream parent, SharedRateLimiter? sharedLimiter, long maxFile, string filePath)
+            : this(parent, sharedLimiter?.BytesPerSecond ?? 0, maxFile, filePath, Scheduler.Default)
+        {
+            this.sharedLimiter = sharedLimiter;
+            this.throttle = sharedLimiter != null;
+        }
         protected void Throttle(int bytes)
         {
-            if (throttle && !Disposed && !cancellationTokenSource.IsCancellationRequested)
+            if (Disposed || cancellationTokenSource.IsCancellationRequested)
+                return;
+
+            if (sharedLimiter != null)
+            {
+                sharedLimiter.Throttle(bytes, cancellationTokenSource.Token);
+                return;
+            }
+
+            if (throttle)
             {
                 processed += bytes;
                 var targetTime = TimeSpan.FromSeconds((double)processed / maxBytesPerSecond);
@@ -93,7 +110,17 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 
         protected async ValueTask ThrottleAsync(int bytes, CancellationToken cancellationToken)
         {
-            if (!throttle || Disposed)
+            if (Disposed)
+                return;
+
+            if (sharedLimiter != null)
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cancellationTokenSource.Token);
+                await sharedLimiter.ThrottleAsync(bytes, linked.Token).ConfigureAwait(false);
+                return;
+            }
+
+            if (!throttle)
                 return;
 
             processed += bytes;
