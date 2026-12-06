@@ -87,28 +87,11 @@ namespace HyperDownloadManager.ViewModels.Download
                 throw new NullReferenceException("ConfigViewModel was null");
 
             this.model.ConfigViewModel.ConfigUpdated += ConfigViewModel_ConfigUpdated;
-            NetworkUtility.OnNetworkConnectivityChanged += NetworkWatchDog_OnNetworkConnectivityChanged;
             this.isWorking = false;
             this.isCompleted = downloadView.IsCompleted;
         }
 
         #region EventHandlers
-        private bool stopByConnectionChange = false;
-
-        private async void NetworkWatchDog_OnNetworkConnectivityChanged(object? sender, bool e)
-        {
-            if (!e && this.isWorking)
-            {
-                await this.StopAsync();
-                stopByConnectionChange = true;
-            }
-            if (e && !this.isWorking && stopByConnectionChange)
-            {
-                stopByConnectionChange = false;
-                await this.StartAsync();
-            }
-        }
-
         private async void ConfigViewModel_ConfigUpdated(object? sender, List<object> e)
         {
             await HandleConfigChangeAsync();
@@ -373,6 +356,7 @@ namespace HyperDownloadManager.ViewModels.Download
             this.isWorking = true;
             DownloadManager.SetState(this.model, DownloadState.Downloading);
             this.StartTimers();
+            _ = Task.Run(() => RefreshServerPing());
 
             activeWorkersTask = Task.Run(() => RunWorkersAsync(httpCore, cts, expectedGen));
         }
@@ -835,16 +819,41 @@ namespace HyperDownloadManager.ViewModels.Download
             }
         }
 
+        private void RefreshServerPing()
+        {
+            try
+            {
+                string host = this.model.ServerName;
+                int port = 443;
+                if (Uri.TryCreate(this.model.CurrentUrl, UriKind.Absolute, out Uri? parsed))
+                {
+                    host = parsed.Host;
+                    port = parsed.Port > 0 ? parsed.Port : (string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ? 80 : 443);
+                }
+
+                if (!string.IsNullOrWhiteSpace(host))
+                {
+                    long measured = NetworkUtility.GetServerPing(host, port);
+                    if (measured >= 0)
+                        this.model.Ping = measured;
+                }
+            }
+            catch { }
+        }
+
         private void UnitMax_Elapsed(object? sender, ElapsedEventArgs e)
         {
             try
             {
-                if ((this.model.CurrentSpeed.OriginData - LastReceivedBytes) > 100)
+                if (this.model.CurrentState != DownloadState.Downloading)
+                    return;
+
+                if (this.model.CurrentSpeed.OriginData > 0 || (this.model.CurrentSpeed.OriginData - LastReceivedBytes) > 100)
                 {
                     speedOn = true;
-                    this.model.Ping = NetworkUtility.GetServerPing(this.model.ServerName);
                 }
                 LastReceivedBytes = this.model.CurrentSpeed.OriginData;
+                RefreshServerPing();
             }
             catch { }
         }

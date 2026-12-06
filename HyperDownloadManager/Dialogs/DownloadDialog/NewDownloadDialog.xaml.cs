@@ -118,7 +118,8 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                     ShowNotifyMessage("fail to get file info", true);
                     return null;
                 }
-                long ping = NetworkUtility.GetServerPing(url.Host);
+                int port = url.Port > 0 ? url.Port : (string.Equals(url.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ? 80 : 443);
+                long ping = NetworkUtility.GetServerPing(url.Host, port);
                 uriInfo.Ping = ping;
                 uriInfo.Icon = IOUtility.GetFileIcon(uriInfo.FileName);
                 catching = false;

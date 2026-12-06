@@ -167,8 +167,9 @@ namespace HyperDownloadManager.ViewModels.Download
         public bool IsErrorOccurred { get; set; }
         [BsonIgnore]
         public string? ErrorMessage { get; set; }
+        private long ping;
         [BsonIgnore]
-        public long Ping { get; set; }
+        public long Ping { get { return ping; } set { ping = value; OnPropertyChanged(); } }
         string serverName = "";
         [BsonIgnore]
         public string ServerName { get { return serverName; } set { serverName = value; OnPropertyChanged(); } }
