@@ -36,6 +36,8 @@ namespace HyperDownloadManager.Views.Pages.Download
             if (this.model.ConfigViewModel?.MaxFileSize == 0)
                 this.model.ConfigViewModel.MaxFileSize = (long)UnitConverter.ToGb(this.model.DownloadedSize.OriginData) + 1;
 
+            InitializeConnectionsSlider();
+
             DownloadManager.UpdateDownload(this.model);
             switch (this.model.ConfigViewModel?.StartConditionInfo.ConditionType)
             {
@@ -72,7 +74,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                         ProxyTypeCombo.SelectedIndex = 2;
                         break;
                     case ProxyType.Socks5:
-                        ProxyTypeCombo.SelectedIndex = 4;
+                        ProxyTypeCombo.SelectedIndex = 3;
                         break;
                 }
             }
@@ -94,76 +96,157 @@ namespace HyperDownloadManager.Views.Pages.Download
                 }
             }
         }
+
+        private void InitializeConnectionsSlider()
+        {
+            uint minAllowed = this.model.ConfigViewModel?.GetMinimumAllowedConnections() ?? ConfigViewModel.MinConnectionsLimit;
+            uint current = this.model.ConfigViewModel?.Connections ?? minAllowed;
+
+            if (!this.model.ResumeSupport)
+            {
+                ConnectionsSlider.Minimum = ConfigViewModel.MinConnectionsLimit;
+                ConnectionsSlider.Maximum = ConfigViewModel.MaxConnectionsLimit;
+                ConnectionsSlider.Value = ConfigViewModel.MinConnectionsLimit;
+                ConnectionsSlider.IsEnabled = false;
+                ConnectionsValueText.Text = "1";
+                ConnectionsRangeHint.Text = "(Single connection — Range unsupported)";
+                return;
+            }
+
+            minAllowed = Math.Clamp(minAllowed, ConfigViewModel.MinConnectionsLimit, ConfigViewModel.MaxConnectionsLimit);
+            current = Math.Clamp(current, minAllowed, ConfigViewModel.MaxConnectionsLimit);
+
+            ConnectionsSlider.Minimum = minAllowed;
+            ConnectionsSlider.Maximum = ConfigViewModel.MaxConnectionsLimit;
+            ConnectionsSlider.Value = current;
+            ConnectionsSlider.IsEnabled = minAllowed < ConfigViewModel.MaxConnectionsLimit;
+            ConnectionsValueText.Text = current.ToString();
+            ConnectionsRangeHint.Text = minAllowed >= ConfigViewModel.MaxConnectionsLimit
+                ? "(Max 30 reached)"
+                : $"(Min: {minAllowed} active • Max: {ConfigViewModel.MaxConnectionsLimit})";
+        }
+
+        private void ConnectionsSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (ConnectionsValueText != null)
+            {
+                int snapped = (int)Math.Round(e.NewValue);
+                ConnectionsValueText.Text = snapped.ToString();
+            }
+        }
+
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
-            if (!model.IsWorking)
+            if (model.CurrentState == DownloadState.MergingSections)
             {
-                ConfigViewModel config = new ConfigViewModel();
-                if(Convert.ToUInt32(maxFileSizeBox.Text) < UnitConverter.ToGb(model.DownloadedSize.OriginData))
-                {
-                    await DialogManager.ShowMessageBox("Max file size cannot be smaller than current downloaded size", MessageLevel.Error, ButtonOrder.OK, true);
-                    return;
-                }
-                if (Convert.ToUInt32(maxSpeedBox.Text) < 0)
-                {
-                    await DialogManager.ShowMessageBox("Invalid speed limit", MessageLevel.Error, ButtonOrder.OK, true);
-                    return;
-                }
-                if (Convert.ToUInt32(connectioncountbox.Text) != 1)
-                {
-                    await DialogManager.ShowMessageBox("Current version does not support multi connection", MessageLevel.Error, ButtonOrder.OK, true);
-                    return;
-                }
-                switch (CompletionOptionCombo.SelectedIndex)
-                {
-                    case 0:
-                        config.CompleteType = FinishType.None;
-                        break;
-                    case 2:
-                        config.CompleteType = FinishType.Shutdown;
-                        break;
-                }
-                config.ShowFinalDialog = shownotificationcheck.IsChecked ?? true;
-                switch (StartConditionCombo.SelectedIndex)
-                {
-                    case 0:
-                        config.StartConditionInfo.ConditionType = AutoStartConditionType.Instant;
-                        break;
-                    case 4:
-                        config.StartConditionInfo.ConditionType = AutoStartConditionType.DownloadStateChange;
-                        config.StartConditionInfo.DownloadId = (int)((ComboBoxItem)(ConditionDownload.SelectedItem)).Tag;
-                        break;
-                    case 3:
-                        config.StartConditionInfo.ConditionType = AutoStartConditionType.AllDownloadFinish;
-                        break;
-                    case 1:
-                        config.StartConditionInfo.ConditionType = AutoStartConditionType.RelativeTime;
-                        config.StartConditionInfo.StartIn = TimerDownload.Value ?? DateTime.Now.TimeOfDay;
-                        break;
-                    case 2:
-                        config.StartConditionInfo.ConditionType = AutoStartConditionType.AbsoluteTime;
-                        config.StartConditionInfo.StartAt = DatePicker.Value ?? DateTime.Now;
-                        break;
-                }
-
-                if (!config.ValidateStartUpSettings())
-                {
-                    await DialogManager.ShowMessageBox("Invalid startup settings detected", MessageLevel.Error, ButtonOrder.OK, true);
-                    return;
-                }
-
-                config.Headers = defheadertext.Text;
-                config.AuthUser = authuser.Text;
-                config.AuthPass = authpass.Text;
-
-                this.model.ConfigViewModel?.UpdateSettingValue(config);
-
-                await DialogManager.ShowMessageBox("Setting updated successfully!", MessageLevel.Info, ButtonOrder.OK, true);
+                await DialogManager.ShowMessageBox("Cannot change settings while merging sections", MessageLevel.Warning, ButtonOrder.OK, true);
+                return;
             }
-            else
+
+            if (!long.TryParse(maxFileSizeBox.Text, out long maxFileSize) || maxFileSize < 0)
             {
-                await DialogManager.ShowMessageBox("Cannot change settings while downloading", MessageLevel.Error, ButtonOrder.OK, true);
+                await DialogManager.ShowMessageBox("Invalid max file size", MessageLevel.Error, ButtonOrder.OK, true);
+                return;
             }
+            if (maxFileSize > 0 && maxFileSize < UnitConverter.ToGb(model.DownloadedSize.OriginData))
+            {
+                await DialogManager.ShowMessageBox("Max file size cannot be smaller than current downloaded size", MessageLevel.Error, ButtonOrder.OK, true);
+                return;
+            }
+            if (!long.TryParse(maxSpeedBox.Text, out long speedLimit) || speedLimit < 0)
+            {
+                await DialogManager.ShowMessageBox("Invalid speed limit", MessageLevel.Error, ButtonOrder.OK, true);
+                return;
+            }
+
+            uint minAllowed = this.model.ConfigViewModel?.GetMinimumAllowedConnections() ?? ConfigViewModel.MinConnectionsLimit;
+            uint connections = (uint)Math.Round(ConnectionsSlider.Value);
+
+            if (!model.ResumeSupport)
+            {
+                connections = ConfigViewModel.MinConnectionsLimit;
+            }
+            else if (connections < minAllowed || connections > ConfigViewModel.MaxConnectionsLimit)
+            {
+                await DialogManager.ShowMessageBox(
+                    $"Connections must be between {minAllowed} and {ConfigViewModel.MaxConnectionsLimit}.",
+                    MessageLevel.Error,
+                    ButtonOrder.OK,
+                    true);
+                return;
+            }
+
+            ConfigViewModel config = new ConfigViewModel();
+            config.MaxFileSize = maxFileSize;
+            config.SpeedLimit = speedLimit;
+            config.Connections = connections;
+
+            switch (CompletionOptionCombo.SelectedIndex)
+            {
+                case 0:
+                    config.CompleteType = FinishType.None;
+                    break;
+                case 1:
+                    config.CompleteType = FinishType.Shutdown;
+                    break;
+            }
+            config.ShowFinalDialog = shownotificationcheck.IsChecked ?? true;
+            switch (StartConditionCombo.SelectedIndex)
+            {
+                case 0:
+                    config.StartConditionInfo.ConditionType = AutoStartConditionType.Instant;
+                    break;
+                case 4:
+                    if (ConditionDownload.SelectedItem is not ComboBoxItem selectedDl)
+                    {
+                        await DialogManager.ShowMessageBox("Please select a download trigger.", MessageLevel.Error, ButtonOrder.OK, true);
+                        return;
+                    }
+                    config.StartConditionInfo.ConditionType = AutoStartConditionType.DownloadStateChange;
+                    config.StartConditionInfo.DownloadId = (int)selectedDl.Tag;
+                    break;
+                case 3:
+                    config.StartConditionInfo.ConditionType = AutoStartConditionType.AllDownloadFinish;
+                    break;
+                case 1:
+                    config.StartConditionInfo.ConditionType = AutoStartConditionType.RelativeTime;
+                    config.StartConditionInfo.StartIn = TimerDownload.Value ?? DateTime.Now.TimeOfDay;
+                    break;
+                case 2:
+                    config.StartConditionInfo.ConditionType = AutoStartConditionType.AbsoluteTime;
+                    config.StartConditionInfo.StartAt = DatePicker.Value ?? DateTime.Now;
+                    break;
+            }
+
+            if (!config.ValidateStartUpSettings())
+            {
+                await DialogManager.ShowMessageBox("Invalid startup settings detected", MessageLevel.Error, ButtonOrder.OK, true);
+                return;
+            }
+
+            config.Headers = defheadertext.Text;
+            config.AuthUser = Siteuser.Text;
+            config.AuthPass = SitePass.Text;
+
+            config.ProxyViewModel = new ProxyViewModel
+            {
+                ProxyType = ProxyTypeCombo.SelectedIndex switch
+                {
+                    1 => ProxyType.Http,
+                    2 => ProxyType.Socks4,
+                    3 => ProxyType.Socks5,
+                    _ => ProxyType.None
+                },
+                ProxyAddress = proxyhost.Text ?? string.Empty,
+                Port = uint.TryParse(proxyport.Text, out uint proxyPort) ? proxyPort : 0u,
+                User = authuser.Text ?? string.Empty,
+                Pass = authpass.Text ?? string.Empty
+            };
+
+            this.model.ConfigViewModel?.UpdateSettingValue(config);
+            InitializeConnectionsSlider();
+
+            await DialogManager.ShowMessageBox("Setting updated successfully!", MessageLevel.Info, ButtonOrder.OK, true);
         }
 
         private async void ResetSettingsButton_Click(object sender, RoutedEventArgs e)
@@ -173,7 +256,15 @@ namespace HyperDownloadManager.Views.Pages.Download
                 if (await DialogManager.ShowMessageBox("Are you sure to reset all download's settings?", MessageLevel.Warning, ButtonOrder.YESNO, true) == MessageBoxStatus.YES)
                 {
                     ConfigViewModel config = new ConfigViewModel();
+                    if (this.model.ConfigViewModel != null)
+                    {
+                        config.Connections = Math.Clamp(
+                            config.Connections,
+                            this.model.ConfigViewModel.GetMinimumAllowedConnections(),
+                            ConfigViewModel.MaxConnectionsLimit);
+                    }
                     this.model.ConfigViewModel?.UpdateSettingValue(config);
+                    InitializeConnectionsSlider();
                     await DialogManager.ShowMessageBox("Setting reset was successful.", MessageLevel.Info, ButtonOrder.OK, true);
                 }
             }

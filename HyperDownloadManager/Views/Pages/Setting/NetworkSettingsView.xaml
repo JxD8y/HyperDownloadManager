@@ -68,7 +68,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <HDMControls:LabelTextBox Grid.Column="0" x:Name="Connectionspreserver" IsNumericalInput="True" Minimum="1" Margin="0,0,8,0" HelperContent="Max Connections / Server" Text="{Binding MaxConnectionsPreServer}"/>
+                    <HDMControls:LabelTextBox Grid.Column="0" x:Name="Connectionspreserver" IsNumericalInput="True" Minimum="1" Maximum="30" Margin="0,0,8,0" HelperContent="Max Connections / Server (1-30)" Text="{Binding MaxConnectionsPreServer}"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <HDMControls:LabelTextBox x:Name="maxspeed" IsNumericalInput="True" Minimum="0" HelperContent="Max Speed (KB/s)" Text="{Binding MaxBytePreSecond}" Width="140"/>
                     </StackPanel>

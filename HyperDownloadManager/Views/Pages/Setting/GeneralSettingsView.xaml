@@ -74,7 +74,6 @@
                         <xico:PackIconMaterial Kind="FolderOpenOutline" Width="17" Height="17" Foreground="{DynamicResource WarningBrush}"/>
                     </Button>
                 </Grid>
-                <ToggleButton IsChecked="{Binding SaveTemp, Mode=OneWay}" x:Name="tempdownloadcheck" Content="Save In-Progress Files in Temp" Margin="0,0,0,10"/>
                 <ToggleButton IsChecked="{Binding AllowDrag, Mode=OneWay}" x:Name="allowDragCheck" Content="Allow Drag &amp; Drop URLs">
                     <ToggleButton.ToolTip>
                         <ToolTip Content="Dragged URLs will be placed in the currently selected container"/>

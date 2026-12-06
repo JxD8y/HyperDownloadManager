@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -42,8 +42,12 @@ namespace HyperDownloadManager.ViewModels.Proxy
         {
             return NetworkUtility.CheckProxy(this);
         }
-        public static bool operator ==(ProxyViewModel left, ProxyViewModel right)
+        public static bool operator ==(ProxyViewModel? left, ProxyViewModel? right)
         {
+            if (ReferenceEquals(left, right))
+                return true;
+            if (left is null || right is null)
+                return false;
             return (left.ProxyType == right.ProxyType) && (left.Port == right.Port) && (left.ProxyAddress == right.ProxyAddress);
         }
         public override bool Equals(object? obj)
@@ -54,7 +58,7 @@ namespace HyperDownloadManager.ViewModels.Proxy
         {
             return base.GetHashCode();
         }
-        public static bool operator !=(ProxyViewModel left, ProxyViewModel right)
+        public static bool operator !=(ProxyViewModel? left, ProxyViewModel? right)
         {
             return !(left == right);
         }

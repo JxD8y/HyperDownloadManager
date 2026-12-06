@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -21,7 +21,6 @@ namespace HyperDownloadManager.ViewModels.Settings
             this.TopMost = false;
             this.StartUp = false;
             this.RunInBack = true;
-            this.SaveTemp = false;
             this.AllowDrag = true;
             this.UseBit = false;
             this.MinUnitPrefix = Unit.Mb;
@@ -33,14 +32,13 @@ namespace HyperDownloadManager.ViewModels.Settings
         private string defaultSaveFolder = "";
         private DownloadState draggedDownloadState;
         private int dragContainer;
-        private bool logInMain, useCharts, notifyState, topMost, startUp, runBack, autoPaste, saveTemp, allowDrag, useBit;
+        private bool logInMain, useCharts, notifyState, topMost, startUp, runBack, autoPaste, allowDrag, useBit;
         public bool LogInMain { get { return logInMain; } set { logInMain = value; GlobalSupervisor.MainViewModel.ShowLogInMain = value; OnPropertyChanged(); } }
         public bool UseChart { get { return useCharts; } set { useCharts = value; OnPropertyChanged(); } }
         public bool NotifyOnState { get { return notifyState; } set { notifyState = value; OnPropertyChanged(); } }
         public bool TopMost { get { return topMost; } set { topMost = value; OnPropertyChanged(); } }
         public bool StartUp { get { return startUp; } set { startUp = value; SettingSupervisor.SetStartupState(value); OnPropertyChanged(); } }
         public bool RunInBack { get { return runBack; } set { runBack = value; OnPropertyChanged(); } }
-        public bool SaveTemp { get { return saveTemp; } set { saveTemp = value; OnPropertyChanged(); } }
         public bool AllowDrag { get { return allowDrag; } set { allowDrag = value; OnPropertyChanged(); } }
         public bool UseBit { get { return useBit; } set { useBit = value; OnPropertyChanged(); } }
         public Unit MinUnitPrefix { get { return minUnitPrefix; } set { minUnitPrefix = value; OnPropertyChanged(); } }

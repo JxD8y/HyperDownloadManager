@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -95,10 +95,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             this.cancellationTokenSource.Cancel();
             parent.Flush();
             this.cancellationTokenSource = new CancellationTokenSource();
-            if (_onMaxFile != null)
-            {
-                _onStreamTermination(this, new StreamEventArgs(0, 0));
-            }
+            _onStreamTermination?.Invoke(this, new StreamEventArgs(0, 0));
         }
         public bool Validate()
         {
@@ -152,10 +149,17 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
         }
         public override void Close()
         {
-            this.Terminate();
-            cancellationTokenSource.Cancel();
-            parent?.Flush();
-            parent?.Close();
+            if (!Disposed)
+            {
+                Disposed = true;
+                cancellationTokenSource.Cancel();
+                try
+                {
+                    parent?.Flush();
+                    parent?.Close();
+                }
+                catch { }
+            }
         }
 
         public override long Seek(long offset, SeekOrigin origin)

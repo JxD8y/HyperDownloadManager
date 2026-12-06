@@ -20,6 +20,8 @@ namespace HyperDownloadManager.Converters
                     DownloadState.Completed => FindBrush("AccentBrush", Colors.RoyalBlue),
                     DownloadState.AwaitingOnCondition => FindBrush("AccentBrush", Colors.RoyalBlue),
                     DownloadState.Verifying => FindBrush("VerifyBrush", Colors.MediumPurple),
+                    DownloadState.Repartitioning => FindBrush("VerifyBrush", Colors.MediumPurple),
+                    DownloadState.MergingSections => FindBrush("InfoBrush", Colors.DodgerBlue),
                     _ => FindBrush("DangerBrush", Colors.IndianRed)
                 };
             }

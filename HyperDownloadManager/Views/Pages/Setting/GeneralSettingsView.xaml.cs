@@ -109,7 +109,6 @@ namespace HyperDownloadManager.Views.Pages.Setting
                 this.tempModel.StartUp = startupcheck.IsChecked ?? false;
                 this.tempModel.RunInBack = runinbackcheck.IsChecked ?? false;
                 this.tempModel.UseBit = useBitMeasurement.IsChecked ?? false;
-                this.tempModel.SaveTemp = tempdownloadcheck.IsChecked ?? false;
                 this.tempModel.AllowDrag = allowDragCheck.IsChecked ?? false;
                 this.tempModel.Id = SettingSupervisor.GeneralSettings.Id;
                 SettingSupervisor.GeneralSettings = tempModel;

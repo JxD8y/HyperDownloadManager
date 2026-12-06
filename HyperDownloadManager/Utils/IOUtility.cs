@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -20,6 +20,7 @@ namespace HyperDownloadManager.Utils
 {
     public static class IOUtility
     {
+        private static readonly object StreamsLock = new object();
         public static Dictionary<int, ThrottledStream> Streams = new Dictionary<int, ThrottledStream>();
         public const int MaxStreamCount = 10000;
         public const string TempExtension = "hdmTemp";
@@ -27,10 +28,27 @@ namespace HyperDownloadManager.Utils
         {
             try
             {
-                int id = GlobalSupervisor.GetRandom(MaxStreamCount);
-                Stream stream = File.Open(filePath, fileMode);
+                string? dir = Path.GetDirectoryName(filePath);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+
+                Stream stream = new FileStream(
+                    filePath,
+                    fileMode,
+                    System.IO.FileAccess.ReadWrite,
+                    FileShare.Read,
+                    bufferSize: 65536,
+                    options: FileOptions.SequentialScan);
                 ThrottledStream throttledStream = new ThrottledStream(stream, maxBytePreSecond, maxFileSize, filePath);
-                Streams.Add(id, throttledStream);
+                lock (StreamsLock)
+                {
+                    int id;
+                    do
+                    {
+                        id = GlobalSupervisor.GetRandom(MaxStreamCount);
+                    } while (Streams.ContainsKey(id));
+                    Streams.Add(id, throttledStream);
+                }
                 return throttledStream;
             }
             catch (FileNotFoundException)
@@ -40,44 +58,56 @@ namespace HyperDownloadManager.Utils
         }
         public static void CloseStream(int streamId)
         {
-            if (StreamExist(streamId))
+            ThrottledStream? throttledStream = null;
+            lock (StreamsLock)
             {
-                ThrottledStream? throttledStream = GetThrottledStream(streamId);
-                throttledStream?.Close();
-                Streams.Remove(streamId);
+                if (Streams.TryGetValue(streamId, out throttledStream))
+                {
+                    Streams.Remove(streamId);
+                }
             }
+            throttledStream?.Close();
         }
         public static bool StreamExist(int streamId)
         {
-            return Streams.ContainsKey(streamId);
+            lock (StreamsLock)
+            {
+                return Streams.ContainsKey(streamId);
+            }
         }
         public static bool StreamExist(ThrottledStream? throttledStream)
         {
             if (throttledStream == null)
                 return false;
-            else
+            lock (StreamsLock)
             {
                 return Streams.ContainsValue(throttledStream);
             }
         }
         public static bool CheckFileOpen(string filePath)
         {
-            foreach (ThrottledStream throttledStream in Streams.Values)
+            lock (StreamsLock)
             {
-                if (throttledStream.FilePath == filePath)
+                foreach (ThrottledStream throttledStream in Streams.Values)
                 {
-                    return true;
+                    if (string.Equals(throttledStream.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
         }
         public static ThrottledStream? GetThrottledStream(string filePath)
         {
-            foreach (ThrottledStream throttledStream in Streams.Values)
+            lock (StreamsLock)
             {
-                if (throttledStream.FilePath == filePath)
+                foreach (ThrottledStream throttledStream in Streams.Values)
                 {
-                    return throttledStream;
+                    if (string.Equals(throttledStream.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return throttledStream;
+                    }
                 }
             }
             return null;
@@ -85,21 +115,17 @@ namespace HyperDownloadManager.Utils
         public static int GetStreamID(ThrottledStream? throttledStream)
         {
             if (throttledStream == null)
-                throw new ArgumentNullException("Stream is null");
-            else
+                throw new ArgumentNullException(nameof(throttledStream), "Stream is null");
+            lock (StreamsLock)
             {
-                return Streams.Where((k, s) => { return throttledStream.FilePath == k.Value.FilePath; }).First().Key;
+                return Streams.First(k => ReferenceEquals(k.Value, throttledStream)).Key;
             }
         }
         public static ThrottledStream? GetThrottledStream(int id)
         {
-            if (Streams.ContainsKey(id))
+            lock (StreamsLock)
             {
-                return Streams[id];
-            }
-            else
-            {
-                return null;
+                return Streams.TryGetValue(id, out ThrottledStream? value) ? value : null;
             }
         }
         public static BitmapSource? GetFileIcon(string fileName)

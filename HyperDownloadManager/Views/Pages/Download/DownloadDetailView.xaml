@@ -6,6 +6,7 @@
       xmlns:local="clr-namespace:HyperDownloadManager.Views.Pages.Download"
       xmlns:oxy="http://oxyplot.org/wpf"
       xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
+      xmlns:HDMControls="clr-namespace:HyperDownloadManager.Styles.Controls.CustomControls"
       mc:Ignorable="d"
       d:DesignHeight="580" d:DesignWidth="920"
       Title="DetailDownload"
@@ -104,56 +105,133 @@
                         <Grid Grid.Row="0" Margin="0,0,0,8">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <xico:PackIconMaterial Kind="ChartAreaspline" Width="17" Height="17" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="Transfer Speed" FontSize="13.5" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="CardViewTitle" Text="Transfer Speed" FontSize="13.5" FontWeight="SemiBold"/>
                             </StackPanel>
-                            <Border HorizontalAlignment="Right" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Padding="10,4">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding CurrentSpeed.DataValue, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
-                                    <TextBlock Text="{Binding CurrentSpeed.DataUnit}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Margin="3,0,0,0"/>
-                                    <TextBlock Text="/s" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}"/>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-
-                        <!-- Chart Disabled State -->
-                        <Grid Grid.Row="1" Visibility="{Binding ElementName=speedChart, Path=Visibility, Converter={StaticResource ReverseVisiblity}}">
-                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.75">
-                                <Border Width="52" Height="52" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,10">
-                                    <xico:PackIconMaterial Kind="ChartPpf" Width="26" Height="26" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <!-- Segmented Toggle: Speed Chart vs Threads & Segments -->
+                                <Border CornerRadius="8" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="2" Margin="0,0,8,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border x:Name="ChartModeBtn" CornerRadius="6" Padding="8,3" Cursor="Hand" Background="{DynamicResource AccentSoftBrush}" MouseLeftButtonDown="ChartModeBtn_Click">
+                                            <TextBlock x:Name="ChartModeLabel" Text="Chart" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        </Border>
+                                        <Border x:Name="ThreadsModeBtn" CornerRadius="6" Padding="8,3" Cursor="Hand" Background="Transparent" MouseLeftButtonDown="ThreadsModeBtn_Click">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock x:Name="ThreadsModeLabel" Text="Threads" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                <TextBlock x:Name="ThreadsCountBadge" Text="" FontFamily="{DynamicResource MonoFont}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="4,0,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
                                 </Border>
-                                <TextBlock Text="Live Chart Disabled" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                                <TextBlock Text="Enable in Settings › General › Use charts" FontSize="12.5" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center"/>
+
+                                <Border CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Padding="10,4">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding CurrentSpeed.DataValue, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        <TextBlock Text="{Binding CurrentSpeed.DataUnit}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Margin="3,0,0,0"/>
+                                        <TextBlock Text="/s" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Grid>
 
-                        <!-- OxyPlot View -->
-                        <oxy:PlotView Grid.Row="1"
-                                      IsMouseWheelEnabled="False"
-                                      x:Name="speedChart"
-                                      Model="{Binding}"
-                                      Background="Transparent"
-                                      MinHeight="200"/>
+                        <!-- Speed Chart View -->
+                        <Grid Grid.Row="1" x:Name="ChartViewContainer" Visibility="Visible">
+                            <!-- Chart Disabled State -->
+                            <Grid Visibility="{Binding ElementName=speedChart, Path=Visibility, Converter={StaticResource ReverseVisiblity}}">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.75">
+                                    <Border Width="52" Height="52" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,10">
+                                        <xico:PackIconMaterial Kind="ChartPpf" Width="26" Height="26" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="Live Chart Disabled" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Enable in Settings › General › Use charts" FontSize="12.5" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <!-- Progress Bar Strip -->
+                            <!-- OxyPlot View -->
+                            <oxy:PlotView IsMouseWheelEnabled="False"
+                                          x:Name="speedChart"
+                                          Model="{Binding}"
+                                          Background="Transparent"
+                                          MinHeight="200"/>
+                        </Grid>
+
+                        <!-- Per-Thread / Partition Monitor View -->
+                        <Grid Grid.Row="1" x:Name="ThreadsViewContainer" Visibility="Collapsed" MinHeight="200">
+                            <TextBlock x:Name="NoSectionsText"
+                                       Text="No active partitions for this download."
+                                       FontSize="12.5"
+                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed"/>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+                                <ItemsControl x:Name="ThreadsItemsControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="8"
+                                                    Background="{DynamicResource SecondaryBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}"
+                                                    BorderThickness="1"
+                                                    Padding="10,7"
+                                                    Margin="0,0,0,6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <!-- Thread / Part Badge + Status -->
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" MinWidth="112" Margin="0,0,10,0">
+                                                        <Border CornerRadius="5" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="6,2" Margin="0,0,8,0">
+                                                            <TextBlock Text="{Binding IndexLabel}" FontFamily="{DynamicResource MonoFont}" FontSize="11" FontWeight="Bold"/>
+                                                        </Border>
+                                                        <Ellipse Width="7" Height="7" Fill="{Binding StatusBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding StatusText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding StatusBrush}"/>
+                                                    </StackPanel>
+
+                                                    <!-- Range + Segment Progress Bar -->
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                        <TextBlock Text="{Binding RangeText}" FontFamily="{DynamicResource MonoFont}" FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,4"/>
+                                                        <ProgressBar Height="6"
+                                                                     Minimum="0"
+                                                                     Maximum="100"
+                                                                     Value="{Binding Percent}"
+                                                                     Foreground="{Binding StatusBrush}"
+                                                                     Background="{DynamicResource ObsoleteBrush}"/>
+                                                    </StackPanel>
+
+                                                    <!-- Size & Percent -->
+                                                    <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="115">
+                                                        <TextBlock Text="{Binding PercentText}" HorizontalAlignment="Right" FontFamily="{DynamicResource MonoFont}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                                        <TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" FontFamily="{DynamicResource MonoFont}" FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <!-- Multi-Point Progress Bar Strip -->
                         <Grid Grid.Row="2" Margin="0,10,0,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-                            <ProgressBar Grid.Row="0"
-                                         Height="7"
-                                         Value="{Binding CurrentPercent}"
-                                         Foreground="{Binding CurrentState, Converter={StaticResource DownloadStatetoBrush}}"
-                                         Background="{DynamicResource ObsoleteBrush}"/>
-                            <Grid Grid.Row="1" Margin="0,6,0,0">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <HDMControls:MultiSegmentProgressBar Grid.Row="0"
+                                                                 x:Name="MultiProgressBar"
+                                                                 Height="14"/>
+                            <Grid Grid.Row="1" Margin="0,7,0,0">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding DownloadedSize.DataValue, Converter={StaticResource FloattoString}}" FontSize="12" FontWeight="SemiBold"/>
                                     <TextBlock Text="{Binding DownloadedSize.DataUnit}" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="3,0,0,0"/>
                                     <TextBlock Text=" of " FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}"/>
                                     <TextBlock Text="{Binding FileSize.DataValue, Converter={StaticResource FloattoString}}" FontSize="12" FontWeight="SemiBold"/>
                                     <TextBlock Text="{Binding FileSize.DataUnit}" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="3,0,0,0"/>
+                                    <TextBlock x:Name="PartsSummaryText" Text="" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0"/>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
                                     <TextBlock Text="%" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
                                 </StackPanel>
@@ -340,7 +418,7 @@
                             </Border>
 
                             <!-- Tile 6: Connections -->
-                            <Border Grid.Row="4" Grid.Column="2" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
+                            <Border Grid.Row="4" Grid.Column="2" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8" Cursor="Hand" MouseLeftButtonDown="ThreadsTile_Click" ToolTip="Click to view thread / partition progress">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
@@ -350,7 +428,7 @@
                                         <xico:PackIconBootstrapIcons Kind="PeopleFill" Width="11" Height="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
                                         <TextBlock Text="THREADS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
                                     </StackPanel>
-                                    <Label Grid.Row="1" VerticalAlignment="Bottom" Content="1" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
+                                    <Label Grid.Row="1" VerticalAlignment="Bottom" Content="{Binding ConfigViewModel.Connections}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
                                 </Grid>
                             </Border>
                         </Grid>

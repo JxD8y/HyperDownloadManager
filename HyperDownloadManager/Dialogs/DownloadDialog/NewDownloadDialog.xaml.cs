@@ -37,7 +37,6 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         private bool singleDownload = true, catching = false;
         private bool isNotifyShowing = false;
         private bool linkMultimode = false;
-        private bool tempCreation = false;
         private string destinationFolder = "";
         private DownloadUriInfo? remoteInfo;
 
@@ -86,8 +85,6 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
 
             FilePath.Text = destinationFolder;
             multiDataDownloadGrid.ItemsSource = MultiDownloadList;
-
-            tempCreation = GlobalSupervisor.GeneralSettingsViewModel.SaveTemp;
         }
         #region ALertEvents
         private async void ShowNotifyMessage(string message, bool warn = false, int duration = 1000)
@@ -345,8 +342,9 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
 
                         foreach (DownloadUriInfo info in MultiDownloadList)
                         {
-                            DownloadViewModel viewModel = DownloadManager.Create(info, defaultConfig, downloadContainer);
-                            if (defaultConfig.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
+                            ConfigViewModel itemConfig = defaultConfig.Clone();
+                            DownloadViewModel viewModel = DownloadManager.Create(info, itemConfig, downloadContainer);
+                            if (itemConfig.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
                             {
                                 DownloadManager.SetStart(viewModel);
                             }
