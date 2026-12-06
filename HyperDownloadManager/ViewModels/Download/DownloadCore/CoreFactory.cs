@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -33,52 +33,81 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         #region HttpCore
         private static void ConfigureHttpDownload(ConfigViewModel? configViewModel, IDownloadCore? downloadCore)
         {
-            if (downloadCore == null)
+            if (downloadCore is not HttpDownloadCore httpDownloadCore)
                 return;
-            HttpDownloadCore httpDownloadCore = (HttpDownloadCore)downloadCore;
-            //Performing Header Import:
-            List<string> headers = new List<string>();
-            List<string> configHeaders = configViewModel.Headers.Split('\n').ToList();
-            configHeaders.AddRange(headers);
-            if (configHeaders.Count > 0)
-                RemoveDuplicateHeaders(configHeaders);
-            else
+
+            configViewModel ??= new ConfigViewModel();
+
+            // Performing Header Import:
+            List<string> configHeaders = (configViewModel.Headers ?? string.Empty)
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+
+            RemoveDuplicateHeaders(configHeaders);
+            if (configHeaders.Count == 0)
                 configHeaders.AddRange(NecessaryHeaders);
+
             httpDownloadCore.ImportHeader(configHeaders);
-            //Performing Proxy Add:
-            if (configViewModel.ProxyViewModel.ContainsProxy() || GlobalSupervisor.NetworkSettingsViewModel.ProxyViewModel.ContainsProxy())
-                httpDownloadCore.TunnelBy(configViewModel.ProxyViewModel & GlobalSupervisor.NetworkSettingsViewModel.ProxyViewModel);
+
+            // Performing Proxy Add:
+            var configProxy = configViewModel.ProxyViewModel;
+            var globalProxy = GlobalSupervisor.NetworkSettingsViewModel?.ProxyViewModel;
+
+            Proxy.ProxyViewModel? effectiveProxy = null;
+            if (configProxy is not null && configProxy.ContainsProxy())
+                effectiveProxy = configProxy;
+            else if (globalProxy is not null && globalProxy.ContainsProxy())
+                effectiveProxy = globalProxy;
+
+            if (effectiveProxy is not null)
+                httpDownloadCore.TunnelBy(effectiveProxy);
         }
         public static Dictionary<string, string>? ParseHeaders(params string[] headers)
         {
-            Dictionary<string, string> httpHeaders = new Dictionary<string, string>();
+            if (headers == null || headers.Length == 0)
+                return null;
+
+            Dictionary<string, string> httpHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string header in headers)
             {
-                if (string.IsNullOrEmpty(header))
-                    return null;
-                else
+                if (string.IsNullOrWhiteSpace(header))
+                    continue;
+
+                string[] parsed = header.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                foreach (string line in parsed)
                 {
-                    string[] parsed = header.Split('\n');
-                    foreach (string line in parsed)
+                    if (HttpDownloadCore.TryParseHeader(line, out string name, out string value))
                     {
-                        string[] headerData = line.Split(':');
-                        httpHeaders.Add(headerData[0], headerData[1]);
+                        httpHeaders[name] = value;
                     }
-                    return httpHeaders;
                 }
             }
-            return null;
+
+            return httpHeaders.Count > 0 ? httpHeaders : null;
         }
         public static List<string> RemoveDuplicateHeaders(List<string> headers)
         {
-            for (int i =0; i < headers.Count; i++)
+            if (headers == null || headers.Count == 0)
+                return headers ?? new List<string>();
+
+            var deduped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var orderedKeys = new List<string>();
+
+            foreach (string rawHeader in headers)
             {
-                string header = headers[i];
-                string headerName = header.Split(": ")[0];
-                if (headers.Count((hdr) => { if (hdr.Contains(headerName)) return true; else return false; }) > 1)
-                {
-                    headers.Remove(header);
-                }
+                if (!HttpDownloadCore.TryParseHeader(rawHeader, out string name, out string value))
+                    continue;
+
+                if (!deduped.ContainsKey(name))
+                    orderedKeys.Add(name);
+
+                deduped[name] = $"{name}: {value}";
+            }
+
+            headers.Clear();
+            foreach (string key in orderedKeys)
+            {
+                headers.Add(deduped[key]);
             }
             return headers;
         }

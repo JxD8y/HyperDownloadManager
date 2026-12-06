@@ -1,4 +1,4 @@
-﻿using HyperDownloadManager.Dialogs;
+using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.DownloadDialog;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
 using HyperDownloadManager.Log;
@@ -130,7 +130,8 @@ namespace HyperDownloadManager.ViewModels.Download
         {
             if (this.model is DownloadViewModel)
             {
-                DownloadManager.SetState(this.model, DownloadState.Completed);
+                this.isWorking = false;
+                this.isCompleted = true;
                 this.StopTimers();
                 try
                 {
@@ -141,7 +142,6 @@ namespace HyperDownloadManager.ViewModels.Download
                     await DialogManager.ShowMessageBox($"Error occurred while finalizing download: \n{ex.Message}", MessageLevel.Warning, ButtonOrder.OK);
                     this.Stop();
                 }
-                this.isCompleted = true;
                 DownloadManager.SetState(this.model, DownloadState.Completed);
                 switch (this.model.ConfigViewModel.CompleteType)
                 {
@@ -196,7 +196,25 @@ namespace HyperDownloadManager.ViewModels.Download
         {
             if (this.model is DownloadViewModel)
             {
-                DownloadCore = CoreFactory.CreateDownloadCore(this.model.ConfigViewModel, this.model.DownloadType);
+                if (DownloadCore != null)
+                {
+                    DownloadCore.OnDataReceived -= DownloadCore_OnDataReceived;
+                    DownloadCore.OnCompleted -= DownloadCore_OnCompleted;
+                    DownloadCore.Pause();
+                }
+
+                try
+                {
+                    DownloadCore = CoreFactory.CreateDownloadCore(this.model.ConfigViewModel, this.model.DownloadType);
+                }
+                catch (Exception ex)
+                {
+                    AlertUser(ex.Message, MessageLevel.Error, true);
+                    DownloadManager.SetState(this.model, DownloadState.Error);
+                    this.isWorking = false;
+                    return;
+                }
+
                 switch (this.model.DownloadType)
                 {
                     case DownloadType.HttpDownload:
@@ -281,19 +299,32 @@ namespace HyperDownloadManager.ViewModels.Download
             try
             {
                 long fileSize = this.IOCore.FileSize;
+                long startOffset = 0;
                 if (this.model.ResumeSupport && fileSize > 0)
                 {
-                    await core.GetFrom(fileSize, this.model.FileSize.OriginData);
-                    DownloadManager.SetState(this.model, DownloadState.Downloading);
-                    this.isWorking = true;
+                    startOffset = fileSize;
                 }
-                else
+                else if (fileSize > 0)
                 {
-                    await core.GetFrom(0, this.model.FileSize.OriginData);
-                    DownloadManager.SetState(this.model, DownloadState.Downloading);
-                    this.isWorking = true;
+                    this.IOCore.fileStream?.SetLength(0);
+                    this.IOCore.Reset();
                 }
-                this.StartTimers();
+
+                this.isWorking = true;
+                DownloadManager.SetState(this.model, DownloadState.Downloading);
+
+                bool started = await core.GetFrom(startOffset, this.model.FileSize.OriginData);
+                if (!started)
+                {
+                    this.isWorking = false;
+                    DownloadManager.SetState(this.model, DownloadState.Paused);
+                    return;
+                }
+
+                if (!core.Completed && core.IsWorking)
+                {
+                    this.StartTimers();
+                }
             }
             catch (Exception ex)
             {
@@ -304,7 +335,7 @@ namespace HyperDownloadManager.ViewModels.Download
         }
         public void Stop()
         {
-            if (this.model.CurrentState == DownloadState.Downloading)
+            if (this.model.CurrentState == DownloadState.Downloading || this.isWorking)
             {
                 if (this.model.ConfigViewModel?.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
                 {
@@ -415,18 +446,23 @@ namespace HyperDownloadManager.ViewModels.Download
         {
             if (e.Error)
             {
-                if(counter < 20)
+                bool autoResume = GlobalSupervisor.NetworkSettingsViewModel?.ResumeAfterError ?? true;
+                if (autoResume && counter < 20)
                 {
+                    counter++;
                     this.Stop();
                     AlertUser("An error occurred", MessageLevel.Error, false, true);
                     this.Start(true);
                 }
                 else
                 {
-                    AlertUser("Couldn't solve error after 20 try", MessageLevel.Error);
+                    this.Stop();
+                    DownloadManager.SetState(this.model, DownloadState.Error);
+                    AlertUser(autoResume ? "Couldn't solve error after 20 try" : "An error occurred during download", MessageLevel.Error);
                 }
                 return;
             }
+            counter = 0;
             ReceivedBytes = e.ReceivedBytes;
             this.model.DownloadedSize = new UnitValue(ReceivedBytes);
             this.model.CurrentPercent = IOUtility.CalculatePercent(e.ReceivedBytes,model.FileSize.OriginData);
@@ -505,16 +541,19 @@ namespace HyperDownloadManager.ViewModels.Download
                     AgoReceivedBytes = ReceivedBytes;
                     this.model.ElapsedTime = ElapsedStopWatch.Elapsed;
                     this.model.CurrentSpeed = new UnitValue(currentSpeed);
-                    int remainTime = (int)((this.model.FileSize.OriginData / currentSpeed) - (ReceivedBytes / currentSpeed));
-                    if (speedOn)
+                    if (currentSpeed > 0)
                     {
-                        DateTime Std = DateTime.UtcNow;
-                        End = Std.AddSeconds(remainTime);
-                    }
-                    TimeSpan remainingTime = End - DateTime.UtcNow;
-                    if (remainingTime >= TimeSpan.Zero)
-                    {
-                        this.model.RemainingTime = remainingTime;
+                        int remainTime = (int)((this.model.FileSize.OriginData / currentSpeed) - (ReceivedBytes / currentSpeed));
+                        if (speedOn)
+                        {
+                            DateTime Std = DateTime.UtcNow;
+                            End = Std.AddSeconds(remainTime);
+                        }
+                        TimeSpan remainingTime = End - DateTime.UtcNow;
+                        if (remainingTime >= TimeSpan.Zero)
+                        {
+                            this.model.RemainingTime = remainingTime;
+                        }
                     }
                     this.model.DetailPage?.ChartUpdate();
                 }
