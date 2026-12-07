@@ -179,6 +179,8 @@ namespace HyperDownloadManager
             ShowDialog(new ShortcutsDialog());
         }
 
+        private bool isClosingDialog;
+
         public void CloseDialog()
         {
             CloseDialog(this, null);
@@ -186,27 +188,37 @@ namespace HyperDownloadManager
 
         public void CloseDialog(object sender, MouseButtonEventArgs? e)
         {
-            if (ItemContainer.Content is MessageBoxDialogView msgBox &&
-                msgBox.DialogViewModel != null &&
-                msgBox.DialogViewModel.messageBoxStatus == MessageBoxStatus.NONE)
-            {
-                msgBox.HandleCancelOrClose();
+            if (isClosingDialog)
                 return;
-            }
 
-            if (DialogManager.CurrentDialog != null &&
-                DialogManager.CurrentDialog.DialogContent == ItemContainer.Content)
+            isClosingDialog = true;
+            try
             {
-                DialogManager.CurrentDialog = null;
+                if (ItemContainer.Content is MessageBoxDialogView msgBox &&
+                    msgBox.DialogViewModel != null &&
+                    msgBox.DialogViewModel.messageBoxStatus == MessageBoxStatus.NONE)
+                {
+                    msgBox.HandleCancelOrClose();
+                }
+
+                if (DialogManager.CurrentDialog != null &&
+                    DialogManager.CurrentDialog.DialogContent == ItemContainer.Content)
+                {
+                    DialogManager.CurrentDialog = null;
+                }
+
+                ItemContainer.Visibility = Visibility.Collapsed;
+                mainframelayer.Visibility = Visibility.Collapsed;
+                ItemContainer.Content = null;
+                mainFrame.Opacity = 1;
+                mainFrame.IsEnabled = true;
+
+                RestoreMainPageFocus();
             }
-
-            ItemContainer.Visibility = Visibility.Collapsed;
-            mainframelayer.Visibility = Visibility.Collapsed;
-            ItemContainer.Content = null;
-            mainFrame.Opacity = 1;
-            mainFrame.IsEnabled = true;
-
-            RestoreMainPageFocus();
+            finally
+            {
+                isClosingDialog = false;
+            }
         }
 
         private void RestoreMainPageFocus()

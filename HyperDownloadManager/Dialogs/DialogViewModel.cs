@@ -80,6 +80,7 @@ namespace HyperDownloadManager.Dialogs
 
         public void Close(MessageBoxStatus state = MessageBoxStatus.OK)
         {
+            this.messageBoxStatus = state;
             if (DialogMode == DialogMode.Window)
             {
                 this.Dialog?.Close();
@@ -88,7 +89,6 @@ namespace HyperDownloadManager.Dialogs
             {
                 GlobalSupervisor.MainWindow?.CloseDialog();
             }
-            this.messageBoxStatus = state;
         }
     }
 }
