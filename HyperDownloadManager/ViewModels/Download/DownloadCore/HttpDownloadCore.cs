@@ -1223,6 +1223,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 try { outputStream.Flush(); } catch { }
                 return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
             }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                try { outputStream.Flush(); } catch { }
+                return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
+            }
             catch (Exception ex)
             {
                 try { outputStream.Flush(); } catch { }

@@ -21,7 +21,7 @@ namespace HyperDownloadManager.ViewModels.Settings
         private long lowSpeedThresholdBytesPerSec = 32 * 1024;
         private int lowSpeedCheckSeconds = 5;
         private int lowSpeedGraceMs = 4000;
-        private bool enableTailSplitting = true;
+        private bool enableTailSplitting = false;
         private long minTailSplitBytes = 256 * 1024;
         private bool enableAdaptiveConnections = false;
         public NetworkSettingsViewModel()

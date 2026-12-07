@@ -254,19 +254,15 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 
             long fileSize = model.FileSize.OriginData;
             List<DownloadSection> currentSections = model.GetSectionsSnapshot();
-            bool hasProgress = currentSections.Any(s => s.DownloadedBytes > 0);
-            int minAllowedConnections = hasProgress
-                ? Math.Max(1, currentSections.Count(s => !s.IsCompleted))
-                : 1;
 
-            int clampedRequested = Math.Clamp(targetConnections, minAllowedConnections, SectionPartitioner.MaxConnections);
+            int clampedRequested = Math.Clamp(targetConnections, 1, SectionPartitioner.MaxConnections);
             int effectiveConnections = (model.ResumeSupport && fileSize > 0)
                 ? (int)Math.Clamp(clampedRequested, 1, Math.Min(SectionPartitioner.MaxConnections, fileSize))
                 : 1;
 
-            if (model.ResumeSupport && fileSize > 0 && model.ConfigViewModel != null && model.ConfigViewModel.Connections != (uint)effectiveConnections)
+            if (!model.ResumeSupport && model.ConfigViewModel != null && model.ConfigViewModel.Connections != 1)
             {
-                model.ConfigViewModel.Connections = (uint)effectiveConnections;
+                model.ConfigViewModel.Connections = 1;
             }
 
             if (!model.ResumeSupport)
@@ -315,6 +311,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 migrated ||
                 model.PartitionedConnections != effectiveConnections ||
                 (currentSections.Count == 1 && !currentSections[0].IsCompleted && effectiveConnections > 1) ||
+                currentSections.Count > SectionPartitioner.MaxConnections ||
                 !SectionPartitioner.CoversRangeCompletely(currentSections, fileSize);
 
             if (needsRepartition)
@@ -577,6 +574,12 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     $"Merged size mismatch: expected {expectedTotal} bytes, got {verifiedSize} bytes.");
             }
 
+            if (expectedTotal > 0 && !SectionPartitioner.CoversRangeCompletely(orderedSections, expectedTotal))
+            {
+                throw new InvalidDataException(
+                    $"Download sections do not cover the expected range [0 .. {expectedTotal - 1}] contiguously.");
+            }
+
             long totalMergeBytes = expectedTotal > 0 ? expectedTotal : verifiedSize;
             long mergedBytes = 0;
             long lastProgressTick = Environment.TickCount64;
@@ -670,6 +673,10 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     model.FileSize = new UnitValue(finalLen);
                     model.DownloadedSize = new UnitValue(finalLen);
                     model.CurrentPercent = 100f;
+                }
+                else
+                {
+                    model.DownloadedSize = new UnitValue(stagedLength);
                 }
             }
             catch

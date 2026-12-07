@@ -63,8 +63,14 @@ namespace HyperDownloadManager.ViewModels.Download
             }
         }
 
+        private int _isActive;
+
         [BsonIgnore]
-        public bool IsActive { get; set; }
+        public bool IsActive
+        {
+            get => Volatile.Read(ref _isActive) != 0;
+            set => Volatile.Write(ref _isActive, value ? 1 : 0);
+        }
 
         internal void BeginWriteSession()
         {

@@ -479,8 +479,12 @@ namespace HyperDownloadManager.ViewModels.Download
                     return;
                 }
 
+                int configuredParallel = (int)Math.Clamp(
+                    this.model.ConfigViewModel?.Connections ?? 1u,
+                    1u,
+                    ConfigViewModel.MaxConnectionsLimit);
                 int maxParallel = (this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
-                    ? Math.Max(1, this.model.PartitionedConnections)
+                    ? configuredParallel
                     : 1;
 
                 long maxFileSizeBytes = UnitConverter.ConvertToByte(Unit.Gb, this.model.ConfigViewModel?.MaxFileSize ?? 0);
@@ -733,11 +737,12 @@ namespace HyperDownloadManager.ViewModels.Download
             if (IsTailSplittingEnabled && this.model.ResumeSupport && session.TotalFileSize > 0)
             {
                 long minSplitBytes = EffectiveMinTailSplitBytes;
-                int maxTotalSections = Math.Max(64, (int)ConfigViewModel.MaxConnectionsLimit * 4);
+                int maxTotalSections = Math.Min((int)ConfigViewModel.MaxConnectionsLimit, Math.Max(1, session.CurrentParallelLimit * 2));
 
                 lock (this.model.SectionsLock)
                 {
-                    if (this.model.Sections.Count < maxTotalSections)
+                    int incompleteCount = this.model.Sections.Count(s => !s.IsCompleted);
+                    if (incompleteCount < session.CurrentParallelLimit && this.model.Sections.Count < maxTotalSections)
                     {
                         DownloadSection? bestCandidate = null;
                         long bestRemaining = 0;
