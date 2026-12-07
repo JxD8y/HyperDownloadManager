@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
+using HyperDownloadManager.Utils;
 using HyperDownloadManager.ViewModels;
 using HyperDownloadManager.ViewModels.DataUnit;
 using HyperDownloadManager.ViewModels.Download;
@@ -471,7 +472,10 @@ namespace HyperDownloadManager.Views.Pages.Download
         private void BackToMain_Click(object sender, RoutedEventArgs e)
         {
             if (GlobalSupervisor.MainWindow != null)
+            {
                 GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
+                GlobalSupervisor.DownloadPage?.FocusDownloadList();
+            }
         }
 
         private static int GetConfiguredChartWindowSeconds()
@@ -867,6 +871,69 @@ namespace HyperDownloadManager.Views.Pages.Download
                 else if (GlobalSupervisor.MainWindow != null)
                 {
                     GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
+                }
+            }
+        }
+
+        public void HandleKeyDown(KeyEventArgs e)
+        {
+            if (KeyboardHelper.IsOpenDropDownOrMenu() || KeyboardHelper.IsTextInputFocused())
+                return;
+
+            ModifierKeys modifiers = Keyboard.Modifiers;
+
+            if (e.Key == Key.Escape ||
+                (modifiers == ModifierKeys.Alt && e.SystemKey == Key.Left) ||
+                (modifiers == ModifierKeys.None && e.Key == Key.Back))
+            {
+                if (this.model.IsSeparateWindowOpen)
+                    this.model.DownloadWindow?.Close();
+                else
+                    BackToMain_Click(this, new RoutedEventArgs());
+
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control)
+            {
+                if (e.Key == Key.T)
+                {
+                    SetThreadsViewActive(!isThreadsViewActive);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.D && !this.model.IsSeparateWindowOpen)
+                {
+                    NewWindow_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.E && !this.model.IsCompleted)
+                {
+                    DownloadSettings_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (modifiers == ModifierKeys.None)
+            {
+                if (e.Key == Key.Space && !KeyboardHelper.IsInteractiveControlFocused() && !this.model.IsCompleted)
+                {
+                    if (this.model.IsWorking)
+                        PauseDownload_Click(this, new RoutedEventArgs());
+                    else
+                        ResumeDownload_Click(this, new RoutedEventArgs());
+
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.Delete)
+                {
+                    DeleteDownload_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
                 }
             }
         }

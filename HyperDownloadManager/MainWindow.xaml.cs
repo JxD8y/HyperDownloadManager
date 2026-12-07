@@ -164,7 +164,19 @@ namespace HyperDownloadManager
                 mainFrame.Opacity = 0.45;
                 mainFrame.IsEnabled = false;
                 ItemContainer.Content = Dialog;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (ItemContainer.Visibility == Visibility.Visible)
+                    {
+                        Dialog.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                    }
+                }, System.Windows.Threading.DispatcherPriority.Input);
             }
+        }
+
+        public void ShowShortcutsDialog()
+        {
+            ShowDialog(new ShortcutsDialog());
         }
 
         public void CloseDialog()
@@ -174,10 +186,100 @@ namespace HyperDownloadManager
 
         public void CloseDialog(object sender, MouseButtonEventArgs? e)
         {
+            if (ItemContainer.Content is MessageBoxDialogView msgBox &&
+                msgBox.DialogViewModel != null &&
+                msgBox.DialogViewModel.messageBoxStatus == MessageBoxStatus.NONE)
+            {
+                msgBox.HandleCancelOrClose();
+                return;
+            }
+
+            if (DialogManager.CurrentDialog != null &&
+                DialogManager.CurrentDialog.DialogContent == ItemContainer.Content)
+            {
+                DialogManager.CurrentDialog = null;
+            }
+
             ItemContainer.Visibility = Visibility.Collapsed;
             mainframelayer.Visibility = Visibility.Collapsed;
+            ItemContainer.Content = null;
             mainFrame.Opacity = 1;
             mainFrame.IsEnabled = true;
+
+            RestoreMainPageFocus();
+        }
+
+        private void RestoreMainPageFocus()
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (ItemContainer.Visibility == Visibility.Visible)
+                    return;
+
+                if (mainFrame.Content is Views.Downloads downloadsPage)
+                {
+                    downloadsPage.FocusDownloadList();
+                }
+                else if (mainFrame.Content is Page activePage)
+                {
+                    activePage.Focus();
+                }
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        private void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            RestoreMainPageFocus();
+        }
+
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (ItemContainer.Visibility == Visibility.Visible)
+            {
+                if (e.Key == Key.Escape && !KeyboardHelper.IsOpenDropDownOrMenu())
+                {
+                    if (ItemContainer.Content is MessageBoxDialogView msgBox)
+                        msgBox.HandleCancelOrClose();
+                    else
+                        CloseDialog();
+
+                    e.Handled = true;
+                }
+                return;
+            }
+
+            if (e.Key == Key.F1)
+            {
+                ShowShortcutsDialog();
+                e.Handled = true;
+                return;
+            }
+
+            ModifierKeys modifiers = Keyboard.Modifiers;
+            if (modifiers == ModifierKeys.Control)
+            {
+                if (e.Key == Key.OemComma)
+                {
+                    ShowDialog(GlobalSupervisor.SettingsPage);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.L)
+                {
+                    ShowDialog(GlobalSupervisor.LogPage);
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (mainFrame.Content is Views.Downloads downloadsPage)
+            {
+                downloadsPage.HandleKeyDown(e);
+            }
+            else if (mainFrame.Content is Views.Pages.Download.DownloadDetailView detailView)
+            {
+                detailView.HandleKeyDown(e);
+            }
         }
 
         private void InfoMenuItem_Click(object sender, RoutedEventArgs e)
@@ -191,6 +293,9 @@ namespace HyperDownloadManager
                         break;
                     case "LogsMenuItem":
                         ShowDialog(GlobalSupervisor.LogPage);
+                        break;
+                    case "ShortcutsMenuItem":
+                        ShowShortcutsDialog();
                         break;
                     case "AboutMenuItem":
                         ShowDialog(GlobalSupervisor.InfoPage);
@@ -210,6 +315,9 @@ namespace HyperDownloadManager
                         break;
                     case "QuickLogsButton":
                         ShowDialog(GlobalSupervisor.LogPage);
+                        break;
+                    case "QuickShortcutsButton":
+                        ShowShortcutsDialog();
                         break;
                     case "QuickInfoButton":
                         ShowDialog(GlobalSupervisor.InfoPage);

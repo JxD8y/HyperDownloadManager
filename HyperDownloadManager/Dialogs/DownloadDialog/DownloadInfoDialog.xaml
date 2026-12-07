@@ -153,8 +153,13 @@
                     </Button>
                 </StackPanel>
 
-                <Button x:Name="CloseBtn" Click="CloseBtn_Click" HorizontalAlignment="Right" MinWidth="84">
-                    <TextBlock Text="Close"/>
+                <Button x:Name="CloseBtn" Click="CloseBtn_Click" HorizontalAlignment="Right" MinWidth="84" ToolTip="Close (Esc)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Close" Margin="0,0,6,0"/>
+                        <Border Style="{StaticResource KbdHintBorder}">
+                            <TextBlock Style="{StaticResource KbdHintText}" Text="Esc"/>
+                        </Border>
+                    </StackPanel>
                 </Button>
             </Grid>
         </Grid>

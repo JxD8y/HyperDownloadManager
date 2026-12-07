@@ -1,0 +1,199 @@
+<Page x:Class="HyperDownloadManager.Dialogs.ShortcutsDialog"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
+      mc:Ignorable="d"
+      Width="560" MaxHeight="540"
+      Title="Keyboard Shortcuts" Background="Transparent">
+
+    <Page.Resources>
+        <Style x:Key="ShortcutRowBorder" TargetType="Border">
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+    </Page.Resources>
+
+    <Border Style="{DynamicResource CardBorder}" Padding="16">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0">
+                        <xico:PackIconMaterial Kind="KeyboardOutline" Width="17" Height="17" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Keyboard Shortcuts" FontSize="15.5" FontWeight="SemiBold"/>
+                        <TextBlock Text="Navigate and control downloads without leaving the keyboard" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close (Esc)">
+                    <xico:PackIconMaterial Kind="Close" Width="16" Height="16" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                </Label>
+            </Grid>
+
+            <!-- Scrollable Shortcut Sections -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+                <StackPanel Orientation="Vertical">
+                    <!-- Main Downloads Toolbar & Containers -->
+                    <TextBlock Text="MAIN DOWNLOADS &amp; CONTAINERS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,6"/>
+                    <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,6" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Open New Download dialog" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + N"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Open New Download from clipboard URL" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + V"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Create New Container" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + Shift + N"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Cycle containers (or copy when text selected)" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + C"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Focus search bar" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + F"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Cycle status filter (All / Running / Paused / Completed)" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + Shift + F"/></Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- List Navigation & Row Actions -->
+                    <TextBlock Text="LIST NAVIGATION &amp; SELECTED DOWNLOAD" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,6"/>
+                    <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,6" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Move selection up / down" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="↑ / ↓"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Jump to first / last download" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Home / End"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Open finished file or view ongoing details" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Enter"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Toggle Start / Pause selected download" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Space"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Delete selected download" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Delete"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Open Download Info" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + I"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Open Download Settings" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + E"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Show in Folder / Copy Download URL" FontSize="12.5"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + O"/></Border>
+                                    <Border Style="{StaticResource KbdHintBorder}"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + U"/></Border>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Clear search or deselect row" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Esc"/></Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Detail View -->
+                    <TextBlock Text="DOWNLOAD DETAIL VIEW" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,6"/>
+                    <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,6" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Back to Downloads / Close floating window" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Esc"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Resume / Pause download" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Space"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Switch Speed Chart / Threads view" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + T"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Detach into Floating Window" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + D"/></Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Global & Dialogs -->
+                    <TextBlock Text="GLOBAL &amp; DIALOGS" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,6"/>
+                    <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,6">
+                        <StackPanel>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Open Settings / Application Logs" FontSize="12.5"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + ,"/></Border>
+                                    <Border Style="{StaticResource KbdHintBorder}"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + L"/></Border>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Open Keyboard Shortcuts" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="F1"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Close active dialog" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Esc"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Start download / Create container in dialog" FontSize="12.5"/>
+                                <Border Style="{StaticResource KbdHintBorder}" HorizontalAlignment="Right"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + Enter"/></Border>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Toggle Batch Mode / Advanced Options (New Download)" FontSize="12.5"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + M"/></Border>
+                                    <Border Style="{StaticResource KbdHintBorder}"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + E"/></Border>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,3">
+                                <TextBlock Text="Save settings / Switch Settings tabs" FontSize="12.5"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + S"/></Border>
+                                    <Border Style="{StaticResource KbdHintBorder}"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl + 1..3"/></Border>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer -->
+            <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,10,0,0">
+                <Button HorizontalAlignment="Right" MinWidth="92" Click="CloseBtn_Click" ToolTip="Close (Esc)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Close" Margin="0,0,6,0"/>
+                        <Border Style="{StaticResource KbdHintBorder}"><TextBlock Style="{StaticResource KbdHintText}" Text="Esc"/></Border>
+                    </StackPanel>
+                </Button>
+            </Border>
+        </Grid>
+    </Border>
+</Page>

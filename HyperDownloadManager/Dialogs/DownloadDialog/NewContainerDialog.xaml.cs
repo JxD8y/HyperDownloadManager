@@ -69,7 +69,7 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             }
         }
 
-        private void AddButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void AddButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             if (!ContainerViewModel.ValidateName(name.Text))
             {
@@ -151,6 +151,24 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         private void CloseButton_Click(object sender, MouseButtonEventArgs e)
         {
             GlobalSupervisor.MainWindow?.CloseDialog();
+        }
+
+        private void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                name.textbox.Focus();
+                name.textbox.SelectAll();
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        private void Page_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Enter)
+            {
+                AddButton_MouseLeftButtonDown(this, null);
+                e.Handled = true;
+            }
         }
     }
 }

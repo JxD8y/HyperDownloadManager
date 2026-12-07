@@ -78,7 +78,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             }
         }
         #endregion
-        private void Save_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void Save_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             if (!ContainerViewModel.ValidateName(name.Text,model.Name))
             {
@@ -172,6 +172,15 @@ namespace HyperDownloadManager.Views.Pages.Download
         private void CloseButton_Click(object sender, MouseButtonEventArgs e)
         {
             GlobalSupervisor.MainWindow?.CloseDialog();
+        }
+
+        private void Page_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S)
+            {
+                Save_MouseLeftButtonDown(this, null);
+                e.Handled = true;
+            }
         }
     }
 }

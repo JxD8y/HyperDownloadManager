@@ -30,7 +30,7 @@ namespace HyperDownloadManager.Views
             }
         }
 
-        public void Settings_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        public void Settings_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             try
             {
@@ -78,6 +78,38 @@ namespace HyperDownloadManager.Views
         private void CloseButton_Click(object sender, MouseButtonEventArgs e)
         {
             GlobalSupervisor.MainWindow?.CloseDialog();
+        }
+
+        private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (Keyboard.Modifiers != ModifierKeys.Control)
+                return;
+
+            switch (e.Key)
+            {
+                case Key.D1:
+                case Key.NumPad1:
+                    Settings_MouseLeftButtonDown(General, null);
+                    e.Handled = true;
+                    break;
+                case Key.D2:
+                case Key.NumPad2:
+                    Settings_MouseLeftButtonDown(Network, null);
+                    e.Handled = true;
+                    break;
+                case Key.D3:
+                case Key.NumPad3:
+                    Settings_MouseLeftButtonDown(Theme, null);
+                    e.Handled = true;
+                    break;
+                case Key.S:
+                    if (ControlPanel.Visibility == Visibility.Visible)
+                    {
+                        SaveButton_Click(this, new RoutedEventArgs());
+                        e.Handled = true;
+                    }
+                    break;
+            }
         }
     }
 }

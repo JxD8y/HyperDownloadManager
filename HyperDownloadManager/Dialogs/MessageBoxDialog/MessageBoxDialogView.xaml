@@ -8,6 +8,8 @@
       xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
       Width="410" MaxWidth="420" MaxHeight="240"
       Background="Transparent"
+      Loaded="Page_Loaded"
+      PreviewKeyDown="Page_PreviewKeyDown"
       Title="MessageBoxDialogView">
 
     <Border x:Name="MainBorder"
@@ -47,24 +49,24 @@
 
             <Grid Grid.Row="1">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" x:Name="OKCANCEL" Visibility="Collapsed">
-                    <Button Content="Cancel" Margin="0,0,8,0" x:Name="Cancel" Click="Cancel_Click" MinWidth="76"/>
-                    <Button Content="OK" Style="{DynamicResource PrimaryButton}" Click="Ok_Click" MinWidth="76"/>
+                    <Button Content="Cancel" Margin="0,0,8,0" x:Name="Cancel" Click="Cancel_Click" IsCancel="True" ToolTip="Cancel (Esc)" MinWidth="76"/>
+                    <Button Content="OK" Style="{DynamicResource PrimaryButton}" x:Name="OkCancelOk" Click="Ok_Click" IsDefault="True" ToolTip="Confirm (Enter)" MinWidth="76"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" x:Name="OK" Visibility="Collapsed">
-                    <Button Content="OK" Style="{DynamicResource PrimaryButton}" x:Name="Ok" Click="Ok_Click" MinWidth="82"/>
+                    <Button Content="OK" Style="{DynamicResource PrimaryButton}" x:Name="Ok" Click="Ok_Click" IsDefault="True" IsCancel="True" ToolTip="Close (Enter / Esc)" MinWidth="82"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" x:Name="OKCANCLEIGNORE" Visibility="Collapsed">
                     <Button Content="Ignore" Margin="0,0,8,0" x:Name="Ignore" Click="Ignore_Click" MinWidth="72"/>
-                    <Button Content="Cancel" Margin="0,0,8,0" Click="Cancel_Click" MinWidth="72"/>
-                    <Button Content="OK" Style="{DynamicResource PrimaryButton}" Click="Ok_Click" MinWidth="72"/>
+                    <Button Content="Cancel" Margin="0,0,8,0" x:Name="OkCancelIgnoreCancel" Click="Cancel_Click" IsCancel="True" ToolTip="Cancel (Esc)" MinWidth="72"/>
+                    <Button Content="OK" Style="{DynamicResource PrimaryButton}" x:Name="OkCancelIgnoreOk" Click="Ok_Click" IsDefault="True" ToolTip="Confirm (Enter)" MinWidth="72"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" x:Name="YESNO" Visibility="Collapsed">
-                    <Button Content="No" Margin="0,0,8,0" x:Name="No" Click="No_Click" MinWidth="76"/>
-                    <Button Content="Yes" Style="{DynamicResource PrimaryButton}" x:Name="Yes" Click="Yes_Click" MinWidth="76"/>
+                    <Button Content="No" Margin="0,0,8,0" x:Name="No" Click="No_Click" IsCancel="True" ToolTip="No (N / Esc)" MinWidth="76"/>
+                    <Button Content="Yes" Style="{DynamicResource PrimaryButton}" x:Name="Yes" Click="Yes_Click" IsDefault="True" ToolTip="Yes (Y / Enter)" MinWidth="76"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" x:Name="CONTINUEABORT" Visibility="Collapsed">
-                    <Button Content="Abort" Margin="0,0,8,0" x:Name="Abort" Click="Abort_Click" MinWidth="76"/>
-                    <Button Content="Continue" Style="{DynamicResource PrimaryButton}" x:Name="Continue" Click="Continue_Click" MinWidth="84"/>
+                    <Button Content="Abort" Margin="0,0,8,0" x:Name="Abort" Click="Abort_Click" IsCancel="True" ToolTip="Abort (Esc)" MinWidth="76"/>
+                    <Button Content="Continue" Style="{DynamicResource PrimaryButton}" x:Name="Continue" Click="Continue_Click" IsDefault="True" ToolTip="Continue (Enter)" MinWidth="84"/>
                 </StackPanel>
             </Grid>
         </Grid>

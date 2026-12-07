@@ -117,5 +117,94 @@ namespace HyperDownloadManager.Dialogs.MessageBoxDialog
         {
             DialogViewModel.Close(MessageBoxStatus.CANCEL);
         }
+
+        public void HandleCancelOrClose()
+        {
+            MessageBoxStatus cancelStatus = ButtonOrder switch
+            {
+                ButtonOrder.OK => MessageBoxStatus.OK,
+                ButtonOrder.YESNO => MessageBoxStatus.NO,
+                ButtonOrder.CONTINUEABORT => MessageBoxStatus.ABORT,
+                _ => MessageBoxStatus.CANCEL
+            };
+            DialogViewModel.Close(cancelStatus);
+        }
+
+        private void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                switch (ButtonOrder)
+                {
+                    case ButtonOrder.OK:
+                        Ok.Focus();
+                        break;
+                    case ButtonOrder.OKCANCLE:
+                        OkCancelOk.Focus();
+                        break;
+                    case ButtonOrder.OKCANCLEIGNORE:
+                        OkCancelIgnoreOk.Focus();
+                        break;
+                    case ButtonOrder.YESNO:
+                        Yes.Focus();
+                        break;
+                    case ButtonOrder.CONTINUEABORT:
+                        Continue.Focus();
+                        break;
+                }
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                HandleCancelOrClose();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                switch (ButtonOrder)
+                {
+                    case ButtonOrder.OK:
+                    case ButtonOrder.OKCANCLE:
+                    case ButtonOrder.OKCANCLEIGNORE:
+                        DialogViewModel.Close(MessageBoxStatus.OK);
+                        e.Handled = true;
+                        break;
+                    case ButtonOrder.YESNO:
+                        if (No.IsKeyboardFocused)
+                            DialogViewModel.Close(MessageBoxStatus.NO);
+                        else
+                            DialogViewModel.Close(MessageBoxStatus.YES);
+                        e.Handled = true;
+                        break;
+                    case ButtonOrder.CONTINUEABORT:
+                        if (Abort.IsKeyboardFocused)
+                            DialogViewModel.Close(MessageBoxStatus.ABORT);
+                        else
+                            DialogViewModel.Close(MessageBoxStatus.CONTINUE);
+                        e.Handled = true;
+                        break;
+                }
+                return;
+            }
+
+            if (ButtonOrder == ButtonOrder.YESNO && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                if (e.Key == Key.Y)
+                {
+                    DialogViewModel.Close(MessageBoxStatus.YES);
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.N)
+                {
+                    DialogViewModel.Close(MessageBoxStatus.NO);
+                    e.Handled = true;
+                }
+            }
+        }
     }
 }

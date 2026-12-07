@@ -35,7 +35,7 @@
         <!-- Primary CTA Button Style matching Toolbar Capsules -->
         <Style x:Key="NewDownloadButtonStyle" TargetType="Button">
             <Setter Property="Height" Value="38"/>
-            <Setter Property="Padding" Value="6,0,13,0"/>
+            <Setter Property="Padding" Value="6,0,9,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -74,6 +74,9 @@
                                            FontWeight="SemiBold"
                                            Foreground="{TemplateBinding Foreground}"
                                            VerticalAlignment="Center"/>
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="7,0,0,0" Padding="4,1">
+                                    <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+N" FontSize="9.5"/>
+                                </Border>
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -141,8 +144,9 @@
                         BorderThickness="1"
                         CornerRadius="10"
                         Height="38"
-                        Padding="4,0,10,0"
-                        Margin="0,0,8,0">
+                        Padding="4,0,8,0"
+                        Margin="0,0,8,0"
+                        ToolTip="Switch Container (Ctrl+C)">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- App Emblem Badge -->
                         <Border Width="28" Height="28" CornerRadius="7" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,6,0" VerticalAlignment="Center">
@@ -153,14 +157,22 @@
                         <ComboBox Style="{DynamicResource buttoncombo}"
                                   x:Name="ContainerCombo"
                                   SelectionChanged="ContainerCombo_SelectionChanged"
-                                  MinWidth="125"
-                                  MaxWidth="185"
+                                  MinWidth="105"
+                                  MaxWidth="175"
                                   Height="30"
                                   MinHeight="30"
                                   SelectedIndex="0"
+                                  ToolTip="Select Container (Ctrl+C to cycle)"
                                   ItemsSource="{Binding}">
                             <ComboBox.Tag>
-                                <Button Content="Add New Container" Style="{DynamicResource PrimaryButton}" x:Name="containerAdd" Click="containerAdd_Click"/>
+                                <Button Style="{DynamicResource PrimaryButton}" x:Name="containerAdd" Click="containerAdd_Click" ToolTip="Create New Container (Ctrl+Shift+N)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Add New Container" Foreground="White" Margin="0,0,6,0"/>
+                                        <Border Style="{StaticResource KbdHintAccentBorder}" Padding="4,1">
+                                            <TextBlock Style="{StaticResource KbdHintAccentText}" Text="Ctrl+Shift+N" FontSize="9"/>
+                                        </Border>
+                                    </StackPanel>
+                                </Button>
                             </ComboBox.Tag>
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
@@ -210,6 +222,10 @@
                             <Ellipse Width="6" Height="6" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                             <Label Content="{Binding Paused}" Padding="0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
                         </StackPanel>
+
+                        <Border Style="{StaticResource KbdHintBorder}" Margin="7,0,0,0" Padding="4,1" ToolTip="Cycle Containers (Ctrl+C)">
+                            <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+C" FontSize="9.5"/>
+                        </Border>
                     </StackPanel>
                 </Border>
 
@@ -217,7 +233,7 @@
                 <Button x:Name="addNew"
                         Style="{StaticResource NewDownloadButtonStyle}"
                         Click="addNew_Click"
-                        ToolTip="Add New Download"
+                        ToolTip="Add New Download (Ctrl+N)"
                         AutomationProperties.Name="New Download"/>
 
                 <!-- Contextual Selection Capsule (Visible only when a download is selected) -->
@@ -237,7 +253,7 @@
                                 Height="30"
                                 Cursor="Hand"
                                 MouseLeftButtonDown="stateButton_MouseLeftButtonDown"
-                                ToolTip="Resume / Pause Selected">
+                                ToolTip="Resume / Pause Selected (Space)">
                             <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <xico:PackIconMaterial Kind="Pause" Width="16" Height="16" x:Name="PauseButton" Foreground="{DynamicResource WarningBrush}"/>
                                 <xico:PackIconMaterial Kind="Play" Width="16" Height="16" x:Name="PlayButton" Foreground="{DynamicResource SuccessBrush}" Visibility="{Binding ElementName=PauseButton, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"/>
@@ -252,7 +268,7 @@
                                 Margin="2,0,0,0"
                                 Cursor="Hand"
                                 MouseLeftButtonDown="DelDownload_MouseLeftButtonDown"
-                                ToolTip="Delete Selected">
+                                ToolTip="Delete Selected (Del)">
                             <xico:PackIconMaterial Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </StackPanel>
@@ -270,7 +286,7 @@
                     VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Embedded Search Input -->
-                    <Grid Width="185" VerticalAlignment="Center">
+                    <Grid Width="170" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
@@ -286,11 +302,12 @@
                                                Margin="0,0,7,0"
                                                Cursor="Hand"
                                                x:Name="searchDownload"
+                                               ToolTip="Focus Search (Ctrl+F)"
                                                MouseLeftButtonDown="searchDownload_MouseLeftButtonDown"/>
 
                         <Grid Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock x:Name="SearchPlaceholder"
-                                       Text="Search downloads..."
+                                       Text="Search..."
                                        Foreground="{DynamicResource MutedForegroundBrush}"
                                        FontSize="12.5"
                                        Opacity="0.7"
@@ -306,8 +323,18 @@
                                      FontFamily="{DynamicResource DefaultFont}"
                                      FontSize="12.5"
                                      VerticalContentAlignment="Center"
+                                     ToolTip="Search Downloads (Ctrl+F) • Esc to clear"
                                      TextChanged="SearchBox_TextChanged"/>
                         </Grid>
+
+                        <Border Grid.Column="2"
+                                Style="{StaticResource KbdHintBorder}"
+                                Padding="4,1"
+                                Margin="4,0,0,0"
+                                IsHitTestVisible="False"
+                                Visibility="{Binding Visibility, ElementName=SearchPlaceholder}">
+                            <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+F" FontSize="9.5"/>
+                        </Border>
 
                         <Border Grid.Column="2"
                                 x:Name="ClearSearchBtn"
@@ -318,7 +345,7 @@
                                 Cursor="Hand"
                                 Visibility="{Binding Visibility, ElementName=SearchPlaceholder, Converter={StaticResource ReverseVisiblity}}"
                                 MouseLeftButtonDown="ClearSearchBtn_MouseLeftButtonDown"
-                                ToolTip="Clear search">
+                                ToolTip="Clear search (Esc)">
                             <xico:PackIconMaterial Kind="Close" Width="12" Height="12" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </Grid>
@@ -328,13 +355,13 @@
                     <!-- Docked Filter Cycle Control -->
                     <Border x:Name="FilterButton"
                             Height="30"
-                            MinWidth="92"
+                            MinWidth="88"
                             CornerRadius="7"
                             Background="{DynamicResource SecondaryBrush}"
                             Padding="10,0"
                             Cursor="Hand"
                             MouseLeftButtonDown="FilterButton_MouseLeftButtonDown"
-                            ToolTip="Click to cycle download filter">
+                            ToolTip="Click or press Ctrl+Shift+F to cycle download filter">
                         <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
                             <StackPanel Visibility="Collapsed" x:Name="AllRunningFilter" Orientation="Horizontal" Background="Transparent">
                                 <xico:PackIconMaterial Kind="Play" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
@@ -367,8 +394,14 @@
                 FocusVisualStyle="{x:Null}"
                 Padding="6">
             <Grid x:Name="MainDownloadGrid" AllowDrop="True">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
                 <!-- Empty State -->
                 <StackPanel x:Name="addNewNotifier"
+                            Grid.Row="0"
                             Panel.ZIndex="10"
                             VerticalAlignment="Center"
                             HorizontalAlignment="Center"
@@ -377,14 +410,24 @@
                         <xico:PackIconMaterial Kind="CloudDownloadOutline" Width="28" Height="28" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Text="No downloads in this container" FontSize="15.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
                         <TextBlock Text="Click " Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12.5"/>
                         <TextBlock Text="+ New Download" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold" FontSize="12.5"/>
                         <TextBlock Text=" or drop a URL anywhere in the window" Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12.5"/>
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,5,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+N"/></Border>
+                        <TextBlock Text="New Download" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,12,0"/>
+                        <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,5,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+V"/></Border>
+                        <TextBlock Text="Paste Clipboard URL" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                    </StackPanel>
                 </StackPanel>
 
                 <ScrollViewer x:Name="DownloadScroller"
+                              Grid.Row="0"
+                              Focusable="True"
+                              IsTabStop="True"
+                              FocusVisualStyle="{x:Null}"
                               PreviewMouseLeftButtonDown="DownloadScroller_PreviewMouseLeftButtonDown"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
@@ -594,6 +637,7 @@
                                                 <!-- Completed Download Primary Actions -->
                                                 <MenuItem x:Name="openFileContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Enter"
                                                           Visibility="{Binding IsCompleted, Converter={StaticResource BooltoVisiblity}}"
                                                           Click="openFileContext_Click"
                                                           AutomationProperties.Name="Open File"
@@ -608,6 +652,7 @@
 
                                                 <MenuItem x:Name="showInFolderCompletedContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Ctrl+O"
                                                           Visibility="{Binding IsCompleted, Converter={StaticResource BooltoVisiblity}}"
                                                           Click="showInFolderContext_Click"
                                                           AutomationProperties.Name="Show in Folder"
@@ -623,6 +668,7 @@
                                                 <!-- Active / Paused Transfer Controls -->
                                                 <MenuItem x:Name="pauseLabelContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Space"
                                                           Visibility="{Binding IsWorking, Converter={StaticResource BooltoVisiblity}}"
                                                           IsEnabled="{Binding IsCompleted, Converter={StaticResource ReverseBool}}"
                                                           Click="pauseLabelContext_Click"
@@ -637,6 +683,7 @@
 
                                                 <MenuItem x:Name="startLabelContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Space"
                                                           Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
                                                           IsEnabled="{Binding IsWorking, Converter={StaticResource ReverseBool}}"
                                                           Click="startLabelContext_Click"
@@ -651,6 +698,7 @@
 
                                                 <MenuItem x:Name="downloadSettingsContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Ctrl+E"
                                                           Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
                                                           Click="downloadSettingsContext_Click"
                                                           AutomationProperties.Name="Download Settings">
@@ -667,6 +715,7 @@
                                                 <!-- Inspection & Utilities -->
                                                 <MenuItem x:Name="downloadInfoContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Ctrl+I"
                                                           Click="downloadInfoContext_Click"
                                                           AutomationProperties.Name="Download Info"
                                                           ToolTip="View source URL, save path, and file metadata">
@@ -683,6 +732,15 @@
                                                           Click="viewDetailsContext_Click"
                                                           AutomationProperties.Name="View Details"
                                                           ToolTip="Open live speed chart and thread breakdown">
+                                                    <MenuItem.Style>
+                                                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsCompleted}" Value="False">
+                                                                    <Setter Property="InputGestureText" Value="Enter"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </MenuItem.Style>
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
                                                             <xico:PackIconMaterial Kind="ChartAreaspline" Width="15" Height="15" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
@@ -693,6 +751,7 @@
 
                                                 <MenuItem x:Name="showInFolderActiveContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Ctrl+O"
                                                           Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
                                                           Click="showInFolderContext_Click"
                                                           AutomationProperties.Name="Open Destination Folder">
@@ -706,6 +765,7 @@
 
                                                 <MenuItem x:Name="copyUrlContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Ctrl+U"
                                                           Click="copyUrlContext_Click"
                                                           AutomationProperties.Name="Copy Download URL">
                                                     <MenuItem.Header>
@@ -721,6 +781,7 @@
                                                 <!-- Destructive Action -->
                                                 <MenuItem x:Name="deleteDownloadContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Del"
                                                           Click="deleteDownloadContext_Click"
                                                           AutomationProperties.Name="Delete Download">
                                                     <MenuItem.Header>
@@ -736,15 +797,80 @@
 
                                     <!-- Outer Border Overlay so 1px Rounded Outline Stays Crisp Above Progress Fill -->
                                     <Border CornerRadius="8"
-                                            BorderBrush="{DynamicResource BorderBrush}"
-                                            BorderThickness="1"
                                             Background="Transparent"
-                                            IsHitTestVisible="False"/>
+                                            IsHitTestVisible="False">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                                <Setter Property="BorderThickness" Value="1"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Selected}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                                                        <Setter Property="BorderThickness" Value="1.5"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
                                 </Grid>
                             </ItemContainerTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+
+                <!-- Subtle Keyboard Shortcut Hint Strip -->
+                <Border Grid.Row="1"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="8,5,8,2"
+                        Margin="0,4,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="↑↓"/></Border>
+                                <TextBlock Text="Navigate" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Enter"/></Border>
+                                <TextBlock Text="Open / Details" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Space"/></Border>
+                                <TextBlock Text="Start / Pause" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Del"/></Border>
+                                <TextBlock Text="Delete" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+V"/></Border>
+                                <TextBlock Text="Paste URL" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,4,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+Shift+F"/></Border>
+                                <TextBlock Text="Filter" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <Border Grid.Column="1"
+                                CornerRadius="6"
+                                Padding="6,2"
+                                Cursor="Hand"
+                                Background="Transparent"
+                                MouseLeftButtonDown="ShortcutsHint_MouseLeftButtonDown"
+                                ToolTip="View all keyboard shortcuts (F1)">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,5,0"><TextBlock Style="{StaticResource KbdHintText}" Text="F1"/></Border>
+                                <TextBlock Text="All shortcuts" FontSize="11" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
             </Grid>
         </Border>
     </Grid>

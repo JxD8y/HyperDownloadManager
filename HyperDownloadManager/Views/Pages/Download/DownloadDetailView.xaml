@@ -56,12 +56,15 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left: Matching Back Action -->
-            <Border Grid.Column="0" Style="{StaticResource HeaderActionBorder}" x:Name="BackToMain" MouseLeftButtonDown="BackToMain_Click" ToolTip="Back to Downloads">
+            <Border Grid.Column="0" Style="{StaticResource HeaderActionBorder}" x:Name="BackToMain" MouseLeftButtonDown="BackToMain_Click" ToolTip="Back to Downloads (Esc)">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource SecondaryBrush}" Margin="0,0,8,0">
                         <xico:PackIconMaterial Kind="ArrowLeft" Width="14" Height="14" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock Text="Downloads" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="Downloads" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                    <Border Style="{StaticResource KbdHintBorder}">
+                        <TextBlock Style="{StaticResource KbdHintText}" Text="Esc" FontSize="9.5"/>
+                    </Border>
                 </StackPanel>
             </Border>
 
@@ -79,8 +82,11 @@
             </StackPanel>
 
             <!-- Right: Matching Creative Pop-Out / Float Action -->
-            <Border Grid.Column="2" Style="{StaticResource HeaderActionBorder}" Padding="10,0,5,0" x:Name="NewWindow" MouseLeftButtonDown="NewWindow_Click" ToolTip="Detach into Floating Mini Window">
+            <Border Grid.Column="2" Style="{StaticResource HeaderActionBorder}" Padding="10,0,5,0" x:Name="NewWindow" MouseLeftButtonDown="NewWindow_Click" ToolTip="Detach into Floating Mini Window (Ctrl+D)">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,7,0">
+                        <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+D" FontSize="9.5"/>
+                    </Border>
                     <TextBlock Text="Float" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}">
                         <xico:PackIconMaterial Kind="PictureInPictureTopRight" Width="14" Height="14" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -138,7 +144,7 @@
                                 </ComboBox>
 
                                 <!-- Segmented Toggle: Speed Chart vs Threads & Segments -->
-                                <Border CornerRadius="8" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="2" Margin="0,0,8,0">
+                                <Border CornerRadius="8" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="2" Margin="0,0,8,0" ToolTip="Switch Chart / Threads View (Ctrl+T)">
                                     <StackPanel Orientation="Horizontal">
                                         <Border x:Name="ChartModeBtn" CornerRadius="6" Padding="8,3" Cursor="Hand" Background="{DynamicResource AccentSoftBrush}" MouseLeftButtonDown="ChartModeBtn_Click">
                                             <TextBlock x:Name="ChartModeLabel" Text="Chart" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}"/>
@@ -485,21 +491,29 @@
                             <Button x:Name="ResumeDownload"
                                     Style="{DynamicResource SuccessButton}"
                                     Click="ResumeDownload_Click"
+                                    ToolTip="Resume Download (Space)"
                                     Visibility="{Binding IsWorking, Converter={StaticResource BooltoReverseVisiblity}}"
                                     Margin="0,0,0,8">
                                 <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                     <xico:PackIconMaterial Kind="Play" Width="16" Height="16" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Resume Download" Foreground="White" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Resume Download" Foreground="White" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                    <Border Style="{StaticResource KbdHintAccentBorder}">
+                                        <TextBlock Style="{StaticResource KbdHintAccentText}" Text="Space"/>
+                                    </Border>
                                 </StackPanel>
                             </Button>
 
                             <Button x:Name="PauseDownload"
                                     Click="PauseDownload_Click"
+                                    ToolTip="Pause Download (Space)"
                                     Visibility="{Binding ElementName=ResumeDownload, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
                                     Margin="0,0,0,8">
                                 <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                     <xico:PackIconMaterial Kind="Pause" Width="16" Height="16" Foreground="{DynamicResource WarningBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Pause Download" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Pause Download" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                    <Border Style="{StaticResource KbdHintBorder}">
+                                        <TextBlock Style="{StaticResource KbdHintText}" Text="Space"/>
+                                    </Border>
                                     <Label Padding="0" Margin="6,0,0,0" Content="{xico:Material Kind=Alert, Width=15, Height=15}" Visibility="{Binding ResumeSupport, Converter={StaticResource BooltoReverseVisiblity}}" Foreground="{DynamicResource WarningBrush}">
                                         <Label.ToolTip>
                                             <ToolTip Content="Server does not support Resume."/>
@@ -512,19 +526,27 @@
                         <Button x:Name="DownloadSettings"
                                 Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
                                 Click="DownloadSettings_Click"
+                                ToolTip="Download Settings (Ctrl+E)"
                                 Margin="0,0,0,8">
                             <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                 <xico:PackIconBootstrapIcons Kind="GearFill" Width="13" Height="13" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Download Settings" FontWeight="SemiBold"/>
+                                <TextBlock Text="Download Settings" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                <Border Style="{StaticResource KbdHintBorder}">
+                                    <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+E"/>
+                                </Border>
                             </StackPanel>
                         </Button>
 
                         <Button x:Name="DeleteDownload"
                                 Style="{DynamicResource DangerButton}"
+                                ToolTip="Delete Download (Del)"
                                 Click="DeleteDownload_Click">
                             <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                 <xico:PackIconMaterial Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource DangerBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Delete Download" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold"/>
+                                <TextBlock Text="Delete Download" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                <Border Style="{StaticResource KbdHintBorder}">
+                                    <TextBlock Style="{StaticResource KbdHintText}" Text="Del"/>
+                                </Border>
                             </StackPanel>
                         </Button>
                     </StackPanel>
