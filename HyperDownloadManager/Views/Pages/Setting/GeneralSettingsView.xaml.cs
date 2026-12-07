@@ -58,6 +58,28 @@ namespace HyperDownloadManager.Views.Pages.Setting
                     MinUnit.SelectedIndex = 4;
                     break;
             }
+
+            int windowSec = this.model.ChartWindowSeconds;
+            int selectedIdx = 0;
+            for (int i = 0; i < ChartWindowCombo.Items.Count; i++)
+            {
+                if (ChartWindowCombo.Items[i] is ComboBoxItem item &&
+                    int.TryParse(item.Tag?.ToString(), out int val) &&
+                    val == windowSec)
+                {
+                    selectedIdx = i;
+                    break;
+                }
+            }
+            ChartWindowCombo.SelectedIndex = selectedIdx;
+        }
+        private void ChartWindowCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ChartWindowCombo.SelectedItem is ComboBoxItem item &&
+                int.TryParse(item.Tag?.ToString(), out int val))
+            {
+                this.tempModel.ChartWindowSeconds = val;
+            }
         }
         private void MinUnit_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

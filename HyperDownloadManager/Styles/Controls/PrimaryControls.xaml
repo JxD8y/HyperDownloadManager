@@ -231,29 +231,29 @@
         </Setter>
     </Style>
 
-    <!-- Modern Sleek ProgressBar -->
+    <!-- Modern Rounded-Rectangle ProgressBar -->
     <Style TargetType="ProgressBar">
         <Setter Property="Background" Value="{DynamicResource ObsoleteBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Height" Value="6"/>
+        <Setter Property="Height" Value="8"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ProgressBar">
                     <Border BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="999"
+                            CornerRadius="3"
                             x:Name="TemplateRoot"
                             ClipToBounds="True"
                             SnapsToDevicePixels="True">
                         <Grid>
                             <Border x:Name="PART_Track"
                                     Background="{TemplateBinding Background}"
-                                    CornerRadius="999"/>
+                                    CornerRadius="3"/>
                             <Border x:Name="PART_Indicator"
                                     Background="{TemplateBinding Foreground}"
                                     HorizontalAlignment="Left"
-                                    CornerRadius="999"/>
+                                    CornerRadius="3"/>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>

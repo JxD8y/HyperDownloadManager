@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.DownloadDialog;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
 using HyperDownloadManager.Log;
+using HyperDownloadManager.Utils;
 using HyperDownloadManager.ViewModels.Download;
 using HyperDownloadManager.ViewModels.Download.Container;
 using HyperDownloadManager.Views.Pages;
@@ -67,44 +69,95 @@ namespace HyperDownloadManager.Views
         {
             DialogManager.ShowDialog("New Download", new NewDownloadDialog());
         }
-        private void ShowDownloadDetail(object sender, MouseButtonEventArgs e)
+        private void SelectDownloadRow(DownloadViewModel downloadViewModel)
+        {
+            foreach (var downloadView in DownloadManager.DownloadViewModels)
+                downloadView.Selected = false;
+
+            downloadViewModel.Selected = true;
+            downloadViewModel.ErrorMessage = "";
+            selected_id = downloadViewModel.Id;
+            stateButton.IsEnabled = !downloadViewModel.IsCompleted;
+            DelDownload.IsEnabled = true;
+            PauseButton.Visibility = downloadViewModel.IsWorking ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void DownloadRow_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is Grid grid && grid.Tag is int id)
+            {
+                DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
+                if (downloadViewModel != null)
+                {
+                    SelectDownloadRow(downloadViewModel);
+                }
+            }
+        }
+
+        private async void ShowDownloadDetail(object sender, MouseButtonEventArgs e)
         {
             try
             {
-                if(sender is Grid grid)
+                if (sender is Grid grid && grid.Tag is int id)
                 {
-                    int id = (int)(grid.Tag);
+                    DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
+                    if (downloadViewModel == null)
+                        return;
+
                     if (e.ClickCount == 2)
                     {
-                        DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
-                        if (downloadViewModel != null && !downloadViewModel.IsSeparateWindowOpen)
+                        if (downloadViewModel.IsCompleted)
+                        {
+                            string fileName = string.IsNullOrWhiteSpace(downloadViewModel.CurrentFileName)
+                                ? "this file"
+                                : downloadViewModel.CurrentFileName;
+                            MessageBoxStatus? answer = await DialogManager.ShowMessageBox(
+                                $"Do you want to open this finished download?\n\n{fileName}",
+                                MessageLevel.Info,
+                                ButtonOrder.YESNO,
+                                false);
+                            if (answer == MessageBoxStatus.YES)
+                            {
+                                await OpenDownloadedFileWithFallbackAsync(downloadViewModel);
+                            }
+                        }
+                        else if (!downloadViewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
                         {
                             GlobalSupervisor.MainWindow.mainFrame.Content = downloadViewModel.DetailPage;
                         }
                     }
                     else
                     {
-                        DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
-                        if(downloadViewModel != null)
-                        {
-                            foreach (var downloadView in DownloadManager.DownloadViewModels)
-                                downloadView.Selected = false;
-                            downloadViewModel.Selected = true;
-                            downloadViewModel.ErrorMessage = "";
-                            selected_id = id;
-                            stateButton.IsEnabled = true;
-                            DelDownload.IsEnabled = true;
-                            if (downloadViewModel.IsWorking)
-                                PauseButton.Visibility = Visibility.Visible;
-                            else
-                                PauseButton.Visibility = Visibility.Collapsed;
-                        }
+                        SelectDownloadRow(downloadViewModel);
                     }
                 }
             }
             catch (Exception ex)
             {
                 LogManager.Log(MessageLevel.Error, LogSection.Download, $"cannot show download: {ex.Message}");
+            }
+        }
+
+        private static async Task OpenDownloadedFileWithFallbackAsync(DownloadViewModel downloadViewModel)
+        {
+            if (IOUtility.OpenFile(downloadViewModel.FileSavePath))
+                return;
+
+            MessageBoxStatus? fallback = await DialogManager.ShowMessageBox(
+                "Could not open the file (it may have been moved or removed).\nOpen the containing folder instead?",
+                MessageLevel.Warning,
+                ButtonOrder.YESNO,
+                false);
+            if (fallback == MessageBoxStatus.YES)
+            {
+                if (!IOUtility.ShowInFolder(downloadViewModel.FileSavePath, downloadViewModel.CurrentSaveFileDirectory))
+                {
+                    await DialogManager.ShowMessageBox(
+                        "The destination folder could not be found.",
+                        MessageLevel.Error,
+                        ButtonOrder.OK,
+                        false);
+                }
             }
         }
         #region TopButtonsEvents
@@ -261,40 +314,95 @@ namespace HyperDownloadManager.Views
             }
         }
 
+        private static DownloadViewModel? GetDownloadFromMenuItem(object sender)
+        {
+            if (sender is MenuItem item && item.Tag is int id)
+                return DownloadManager.GetDownloadViewModel(id);
+            return null;
+        }
+
+        private async void openFileContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+            {
+                await OpenDownloadedFileWithFallbackAsync(viewModel);
+            }
+        }
+
+        private async void showInFolderContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null && !IOUtility.ShowInFolder(viewModel.FileSavePath, viewModel.CurrentSaveFileDirectory))
+            {
+                await DialogManager.ShowMessageBox(
+                    "The destination file or folder could not be found.",
+                    MessageLevel.Warning,
+                    ButtonOrder.OK,
+                    false);
+            }
+        }
+
+        private void downloadInfoContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+            {
+                DialogManager.ShowDialog("Download Info", new DownloadInfoDialog(viewModel), DialogMode.InApp);
+            }
+        }
+
+        private void viewDetailsContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null && !viewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
+            {
+                GlobalSupervisor.MainWindow.mainFrame.Content = viewModel.DetailPage;
+            }
+        }
+
+        private void copyUrlContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null && !string.IsNullOrWhiteSpace(viewModel.CurrentUrl))
+            {
+                Clipboard.SetText(viewModel.CurrentUrl);
+                LogManager.Log(MessageLevel.Info, LogSection.Download, $"Copied URL for: {viewModel.DownloadName}");
+            }
+        }
+
+        private async void deleteDownloadContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null &&
+                await DialogManager.ShowMessageBox("Do you want to Remove this Download?\nFile will be removed", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
+            {
+                DownloadManager.Remove(viewModel);
+            }
+        }
+
         private void downloadSettingsContext_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
+            DownloadViewModel? downloadViewModel = GetDownloadFromMenuItem(sender);
+            if (downloadViewModel != null && downloadViewModel.DownloadSettingsPage != null)
             {
-                int id = (int)(item.Tag);
-                DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
-                if(downloadViewModel != null && downloadViewModel.DownloadSettingsPage != null)
-                {
-                    downloadViewModel.DownloadSettingsPage = new DownloadSettingsView(downloadViewModel);
-                    DialogManager.ShowDialog("Download Settings", downloadViewModel.DownloadSettingsPage, DialogMode.InApp);
-                }
+                downloadViewModel.DownloadSettingsPage = new DownloadSettingsView(downloadViewModel);
+                DialogManager.ShowDialog("Download Settings", downloadViewModel.DownloadSettingsPage, DialogMode.InApp);
             }
         }
 
         private void startLabelContext_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
-            {
-                int id = (int)(item.Tag);
-                DownloadViewModel? viewModel = DownloadManager.GetDownloadViewModel(id);
-                if (viewModel != null)
-                    DownloadManager.SetStart(viewModel);
-            }
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+                DownloadManager.SetStart(viewModel);
         }
 
         private void pauseLabelContext_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
-            {
-                int id = (int)(item.Tag);
-                DownloadViewModel? viewModel = DownloadManager.GetDownloadViewModel(id);
-                if (viewModel != null)
-                    DownloadManager.SetStop(viewModel);
-            }
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+                DownloadManager.SetStop(viewModel);
         }
 
         private async void StartContainer_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

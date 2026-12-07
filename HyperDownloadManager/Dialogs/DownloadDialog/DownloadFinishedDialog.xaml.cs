@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -36,11 +36,11 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         }
         private void openFile_Click(object sender, RoutedEventArgs e)
         {
-            IOUtility.OpenExplorer(model.FileSavePath);
+            IOUtility.OpenFile(model.FileSavePath);
         }
         private void openFolder_Click(object sender, RoutedEventArgs e)
         {
-            IOUtility.OpenExplorer(model.CurrentSaveFileDirectory);
+            IOUtility.ShowInFolder(model.FileSavePath, model.CurrentSaveFileDirectory);
         }
     }
 }

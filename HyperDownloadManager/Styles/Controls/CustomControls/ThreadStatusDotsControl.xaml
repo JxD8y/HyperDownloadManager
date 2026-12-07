@@ -1,0 +1,10 @@
+<UserControl x:Class="HyperDownloadManager.Styles.Controls.CustomControls.ThreadStatusDotsControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <WrapPanel x:Name="DotsPanel"
+               Orientation="Horizontal"
+               VerticalAlignment="Center"
+               HorizontalAlignment="Left"/>
+</UserControl>

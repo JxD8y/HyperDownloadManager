@@ -39,6 +39,7 @@
             <converters:ReverseBool x:Key="ReverseBool"/>
             <converters:BoolToOpacity x:Key="BoolToOpacity"/>
             <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
+            <converters:PingToBrush x:Key="PingToBrush"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

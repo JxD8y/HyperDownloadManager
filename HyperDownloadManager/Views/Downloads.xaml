@@ -31,6 +31,92 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Primary CTA Button Style matching Toolbar Capsules -->
+        <Style x:Key="NewDownloadButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="6,0,13,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource BoxBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Height="{TemplateBinding Height}"
+                                CornerRadius="10"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border x:Name="IconBadge"
+                                        Width="26"
+                                        Height="26"
+                                        CornerRadius="7"
+                                        Background="{DynamicResource AccentSoftBrush}"
+                                        Margin="0,0,8,0">
+                                    <xico:PackIconMaterial x:Name="PlusIcon"
+                                                           Kind="Plus"
+                                                           Width="15"
+                                                           Height="15"
+                                                           Foreground="{DynamicResource PrimaryBrush}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="New Download"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{TemplateBinding Foreground}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter TargetName="IconBadge" Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter TargetName="PlusIcon" Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- High-Contrast Non-Interactive Header Card inside ContextMenu -->
+        <Style x:Key="ContextMenuHeaderItemStyle" TargetType="MenuItem">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="StaysOpenOnClick" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border CornerRadius="7"
+                                Background="{DynamicResource SecondaryBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                Padding="10,8"
+                                Margin="2,2,2,4">
+                            <ContentPresenter ContentSource="Header"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Page.Resources>
 
     <Grid FocusVisualStyle="{x:Null}" x:Name="maingrid" Margin="16,12,16,12">
@@ -128,19 +214,11 @@
                 </Border>
 
                 <!-- Primary CTA: New Download -->
-                <Border x:Name="addNew"
-                        Background="{DynamicResource PrimaryBrush}"
-                        CornerRadius="10"
-                        Height="38"
-                        Padding="14,0"
-                        Cursor="Hand"
-                        MouseLeftButtonDown="addNew_Click"
-                        ToolTip="Add New Download">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <xico:PackIconMaterial Kind="Plus" Width="16" Height="16" Foreground="White" VerticalAlignment="Center"/>
-                        <TextBlock Text="New Download" FontSize="12.5" FontWeight="SemiBold" Foreground="White" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Border>
+                <Button x:Name="addNew"
+                        Style="{StaticResource NewDownloadButtonStyle}"
+                        Click="addNew_Click"
+                        ToolTip="Add New Download"
+                        AutomationProperties.Name="New Download"/>
 
                 <!-- Contextual Selection Capsule (Visible only when a download is selected) -->
                 <Border CornerRadius="10"
@@ -319,7 +397,18 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <ItemContainerTemplate>
-                                <Grid Margin="2,2" Height="40" Cursor="Hand">
+                                <Grid Margin="2,2" Cursor="Hand">
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Height" Value="40"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCompleted}" Value="True">
+                                                    <Setter Property="Height" Value="32"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
+
                                     <!-- Rounded OpacityMask Target for True CornerRadius Clipping -->
                                     <Border x:Name="RowClipMask"
                                             CornerRadius="8"
@@ -328,6 +417,7 @@
 
                                     <!-- Clipped Inner Layer (Background + Container ProgressBar + Content) -->
                                     <Grid MouseLeftButtonDown="ShowDownloadDetail"
+                                          PreviewMouseRightButtonDown="DownloadRow_PreviewMouseRightButtonDown"
                                           Tag="{Binding Id}"
                                           Background="{Binding Selected, Converter={StaticResource BooltoBrush}}">
                                         <Grid.OpacityMask>
@@ -458,76 +548,185 @@
                                         </Grid>
 
                                         <Grid.ContextMenu>
-                                            <ContextMenu Width="280">
-                                                <MenuItem IsEnabled="False">
+                                            <ContextMenu Width="295">
+                                                <!-- Compact Full-Contrast Summary Header -->
+                                                <MenuItem Style="{StaticResource ContextMenuHeaderItemStyle}">
                                                     <MenuItem.Header>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="FileSwap" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="Downloaded: " Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                                            <TextBlock Text="{Binding DownloadedSize.DataValue, Converter={StaticResource FloattoString}}" FontWeight="SemiBold"/>
-                                                            <TextBlock Text="{Binding DownloadedSize.DataUnit}" Margin="3,0,0,0" FontWeight="SemiBold"/>
+                                                        <StackPanel>
+                                                            <Grid Margin="0,0,0,5">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Image Grid.Column="0" Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                                <TextBlock Grid.Column="1" Text="{Binding DownloadName}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                                <Border Grid.Column="2" CornerRadius="5" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="6,2" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding CurrentState}" FontSize="10.5" FontWeight="Bold" Foreground="{Binding CurrentState, Converter={StaticResource DownloadStatetoBrush}}"/>
+                                                                </Border>
+                                                            </Grid>
+
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding DownloadedSize.DataValue, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="11" FontWeight="SemiBold"/>
+                                                                <TextBlock Text="{Binding DownloadedSize.DataUnit}" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,0"/>
+                                                                <TextBlock Text=" / " FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                                <TextBlock Text="{Binding FileSize.DataValue, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="11" FontWeight="SemiBold"/>
+                                                                <TextBlock Text="{Binding FileSize.DataUnit}" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,0"/>
+                                                                <TextBlock Text="  •  " FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                                <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                                                <TextBlock Text="%" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                                            </StackPanel>
+
+                                                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                                <xico:PackIconMaterial Kind="AvTimer" Width="12" Height="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                                                <TextBlock Text="Elapsed: " FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                                <TextBlock Text="{Binding ElapsedTime, Converter={StaticResource TimeSpantoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                            </StackPanel>
+
+                                                            <StackPanel Orientation="Horizontal" Margin="0,5,0,0" Visibility="{Binding IsErrorOccurred, Converter={StaticResource BooltoVisiblity}}">
+                                                                <xico:PackIconMaterial Kind="AlertOutline" Width="13" Height="13" Foreground="{DynamicResource WarningBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                                <TextBlock Text="{Binding ErrorMessage}" FontSize="11" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" MaxWidth="245"/>
+                                                            </StackPanel>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
-                                                <MenuItem IsEnabled="False">
+
+                                                <!-- Completed Download Primary Actions -->
+                                                <MenuItem x:Name="openFileContext"
+                                                          Tag="{Binding Id}"
+                                                          Visibility="{Binding IsCompleted, Converter={StaticResource BooltoVisiblity}}"
+                                                          Click="openFileContext_Click"
+                                                          AutomationProperties.Name="Open File"
+                                                          ToolTip="Open downloaded file with default application">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="FileDownloadOutline" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="File Size: " Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                                            <TextBlock Text="{Binding FileSize.DataValue, Converter={StaticResource FloattoString}}" x:Name="filesize" FontWeight="SemiBold"/>
-                                                            <TextBlock Text="{Binding FileSize.DataUnit}" x:Name="Filesizeunit" Margin="3,0,0,0" FontWeight="SemiBold"/>
+                                                            <xico:PackIconMaterial Kind="FileOutline" Width="15" Height="15" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="_Open File" FontWeight="SemiBold"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
-                                                <MenuItem IsEnabled="False">
+
+                                                <MenuItem x:Name="showInFolderCompletedContext"
+                                                          Tag="{Binding Id}"
+                                                          Visibility="{Binding IsCompleted, Converter={StaticResource BooltoVisiblity}}"
+                                                          Click="showInFolderContext_Click"
+                                                          AutomationProperties.Name="Show in Folder"
+                                                          ToolTip="Reveal file in Windows Explorer">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="FilePercentOutline" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="Completed: " Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                                            <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" FontWeight="SemiBold"/>
-                                                            <TextBlock Text="%" FontWeight="SemiBold"/>
+                                                            <xico:PackIconMaterial Kind="FolderOpenOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="Show in _Folder"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
-                                                <MenuItem IsEnabled="False">
+
+                                                <!-- Active / Paused Transfer Controls -->
+                                                <MenuItem x:Name="pauseLabelContext"
+                                                          Tag="{Binding Id}"
+                                                          Visibility="{Binding IsWorking, Converter={StaticResource BooltoVisiblity}}"
+                                                          IsEnabled="{Binding IsCompleted, Converter={StaticResource ReverseBool}}"
+                                                          Click="pauseLabelContext_Click"
+                                                          AutomationProperties.Name="Pause Download">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="AvTimer" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="Elapsed: " Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                                            <TextBlock Text="{Binding ElapsedTime, Converter={StaticResource TimeSpantoString}}" FontWeight="SemiBold"/>
+                                                            <xico:PackIconMaterial Kind="Pause" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="_Pause Download"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
-                                                <MenuItem IsEnabled="False" Visibility="{Binding IsErrorOccurred, Converter={StaticResource BooltoVisiblity}}">
+
+                                                <MenuItem x:Name="startLabelContext"
+                                                          Tag="{Binding Id}"
+                                                          Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
+                                                          IsEnabled="{Binding IsWorking, Converter={StaticResource ReverseBool}}"
+                                                          Click="startLabelContext_Click"
+                                                          AutomationProperties.Name="Start Download">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="AlertOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"/>
+                                                            <xico:PackIconMaterial Kind="Play" Width="15" Height="15" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="_Resume / Start"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
+
+                                                <MenuItem x:Name="downloadSettingsContext"
+                                                          Tag="{Binding Id}"
+                                                          Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
+                                                          Click="downloadSettingsContext_Click"
+                                                          AutomationProperties.Name="Download Settings">
+                                                    <MenuItem.Header>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <xico:PackIconBootstrapIcons Kind="GearFill" Width="13" Height="13" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="Download _Settings"/>
+                                                        </StackPanel>
+                                                    </MenuItem.Header>
+                                                </MenuItem>
+
                                                 <Separator/>
-                                                <MenuItem IsEnabled="{Binding IsCompleted, Converter={StaticResource ReverseBool}}" x:Name="pauseLabelContext" Tag="{Binding Id}" Visibility="{Binding IsWorking, Converter={StaticResource BooltoVisiblity}}" Click="pauseLabelContext_Click">
+
+                                                <!-- Inspection & Utilities -->
+                                                <MenuItem x:Name="downloadInfoContext"
+                                                          Tag="{Binding Id}"
+                                                          Click="downloadInfoContext_Click"
+                                                          AutomationProperties.Name="Download Info"
+                                                          ToolTip="View source URL, save path, and file metadata">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="Pause" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="Pause"/>
+                                                            <xico:PackIconMaterial Kind="InformationOutline" Width="15" Height="15" Foreground="{DynamicResource InfoBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="Download _Info"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
-                                                <MenuItem IsEnabled="{Binding IsCompleted, Converter={StaticResource ReverseBool}}" x:Name="startLabelContext" Tag="{Binding Id}" Visibility="{Binding IsWorking, Converter={StaticResource BooltoReverseVisiblity}}" Click="startLabelContext_Click">
+
+                                                <MenuItem x:Name="viewDetailsContext"
+                                                          Tag="{Binding Id}"
+                                                          Click="viewDetailsContext_Click"
+                                                          AutomationProperties.Name="View Details"
+                                                          ToolTip="Open live speed chart and thread breakdown">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="Play" Width="15" Height="15" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="Start"/>
+                                                            <xico:PackIconMaterial Kind="ChartAreaspline" Width="15" Height="15" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="View _Details"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
-                                                <MenuItem Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}" x:Name="downloadSettingsContext" Click="downloadSettingsContext_Click" Tag="{Binding Id}">
+
+                                                <MenuItem x:Name="showInFolderActiveContext"
+                                                          Tag="{Binding Id}"
+                                                          Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
+                                                          Click="showInFolderContext_Click"
+                                                          AutomationProperties.Name="Open Destination Folder">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconBootstrapIcons Kind="GearFill" Width="13" Height="13" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="Settings"/>
+                                                            <xico:PackIconMaterial Kind="FolderOpenOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="Show in _Folder"/>
+                                                        </StackPanel>
+                                                    </MenuItem.Header>
+                                                </MenuItem>
+
+                                                <MenuItem x:Name="copyUrlContext"
+                                                          Tag="{Binding Id}"
+                                                          Click="copyUrlContext_Click"
+                                                          AutomationProperties.Name="Copy Download URL">
+                                                    <MenuItem.Header>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <xico:PackIconMaterial Kind="ContentCopy" Width="14" Height="14" Foreground="{DynamicResource MutedForegroundBrush}" Margin="1,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="Copy _URL"/>
+                                                        </StackPanel>
+                                                    </MenuItem.Header>
+                                                </MenuItem>
+
+                                                <Separator/>
+
+                                                <!-- Destructive Action -->
+                                                <MenuItem x:Name="deleteDownloadContext"
+                                                          Tag="{Binding Id}"
+                                                          Click="deleteDownloadContext_Click"
+                                                          AutomationProperties.Name="Delete Download">
+                                                    <MenuItem.Header>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <xico:PackIconMaterial Kind="DeleteOutline" Width="15" Height="15" Foreground="{DynamicResource DangerBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                            <AccessText Text="_Delete Download" Foreground="{DynamicResource DangerBrush}"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
