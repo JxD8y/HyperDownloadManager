@@ -1,11 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Tasks;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
 using HyperDownloadManager.Log;
 using HyperDownloadManager.Repository;
@@ -20,18 +16,38 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         public static ContainerViewModel MainContainer = new ContainerViewModel();
         public static ContainerViewModel? CurrentContainer = MainContainer;
         public static ObservableCollection<ContainerViewModel> Containers = new ObservableCollection<ContainerViewModel>() { };
+        private static readonly Dictionary<int, ContainerViewModel> ContainersById = new Dictionary<int, ContainerViewModel>();
+        private static readonly object ContainersLock = new object();
         public static string DefaultContainerName = "Container-";
         public static event EventHandler<EventArgs>? OnSelectedContainerChanged;
         public static string MainContainerName { get; set; } = "All";
+
+        private static void RegisterContainer(ContainerViewModel container)
+        {
+            lock (ContainersLock)
+            {
+                Containers.Add(container);
+                ContainersById[container.Id] = container;
+            }
+        }
+
+        private static void UnregisterContainer(ContainerViewModel container)
+        {
+            lock (ContainersLock)
+            {
+                Containers.Remove(container);
+                ContainersById.Remove(container.Id);
+            }
+        }
+
         public static int CreateContainer(string name, BsonValue? sid, int ContainerMax = ContainerMaxCapacity, string savePath = "")
         {
             if (sid == null)
                 sid = new BsonValue(Guid.NewGuid());
-            lock (sid)
+            lock (ContainersLock)
             {
                 int id = GetLastContainerIndex() + 1;
                 ContainerViewModel container = new ContainerViewModel(name, ContainerMax, id, sid);
-                Containers.Add(container);
                 container.CreationTime = DateTime.Now;
                 container.Serialized_id = new BsonValue(Guid.NewGuid());
                 if (savePath != string.Empty)
@@ -44,10 +60,12 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                     if (container.Path == "")
                         throw new Exception("cannot find system's default download directory");
                 }
+                RegisterContainer(container);
                 SaveNewContainer(container);
                 return id;
             }
         }
+
         private static int GetLastContainerIndex()
         {
             if (Containers != null && Containers.Count > 0)
@@ -57,12 +75,13 @@ namespace HyperDownloadManager.ViewModels.Download.Container
             }
             return 0;
         }
+
         public static ContainerViewModel CreateContainer(string name, int ContainerMax = ContainerMaxCapacity, string savePath = "")
         {
-            lock (new object())
+            lock (ContainersLock)
             {
                 int id = GetLastContainerIndex() + 1;
-                ContainerViewModel container = new ContainerViewModel(name, ContainerMax, id,null);
+                ContainerViewModel container = new ContainerViewModel(name, ContainerMax, id, null);
                 container.CreationTime = DateTime.Now;
                 container.Serialized_id = new BsonValue(Guid.NewGuid());
                 if (savePath != "")
@@ -76,13 +95,14 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                         throw new Exception("cannot find system's default download directory");
                 }
                 SaveNewContainer(container);
-                Containers.Add(container);
+                RegisterContainer(container);
                 return container;
             }
         }
+
         private static ContainerViewModel LoadContainer(ContainerViewModel viewModel)
         {
-            lock (new object())
+            lock (ContainersLock)
             {
                 ContainerViewModel container = new ContainerViewModel(viewModel.Name, viewModel.MaxCapacity, viewModel.Id, null);
                 container.IsMain = viewModel.IsMain;
@@ -98,53 +118,90 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                     if (container.Path == "")
                         throw new Exception("cannot find system's default download directory");
                 }
-                Containers.Add(container);
+                RegisterContainer(container);
                 return container;
             }
         }
+
         #region Oprations
-        public static bool ContainerExist(string name) { var cn = from container in Containers where container.Name == name select container; return cn.Count() >= 1; }
-        public static bool ContainerExist(int id) { var cn = from container in Containers where container.Id == id select container; return cn.Count() >= 1; }
-        public static ContainerViewModel GetContainer(int Id) { return Containers.Where((cn) => { if (cn.Id == Id) return true; else return false; }).First(); }
+        public static bool ContainerExist(string name)
+        {
+            lock (ContainersLock)
+            {
+                foreach (ContainerViewModel container in Containers)
+                {
+                    if (container.Name == name)
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        public static bool ContainerExist(int id)
+        {
+            lock (ContainersLock)
+            {
+                return ContainersById.ContainsKey(id);
+            }
+        }
+
+        public static ContainerViewModel GetContainer(int Id)
+        {
+            lock (ContainersLock)
+            {
+                if (ContainersById.TryGetValue(Id, out ContainerViewModel? found))
+                    return found;
+
+                return Containers.First(cn => cn.Id == Id);
+            }
+        }
+
         public static void RemoveContainer(ContainerViewModel container, bool RemoveDownloads = false)
         {
             if (Containers.Contains(container))
             {
-                if (!RemoveDownloads)
+                using (LitedbSync.BeginBatch())
                 {
-                    MainContainer.AddRangeNodes(container.Nodes);
-                }
-                else
-                {
-                    for(int i =0;i < container.Nodes.Count; i++)
+                    if (!RemoveDownloads)
                     {
-                        DownloadViewModel node = container.Nodes[i];
-                        DownloadManager.Remove(node);
+                        MainContainer.AddRangeNodes(container.Nodes);
                     }
+                    else
+                    {
+                        foreach (DownloadViewModel node in container.Nodes.ToList())
+                        {
+                            DownloadManager.Remove(node);
+                        }
+                    }
+                    UnregisterContainer(container);
+                    RemoveContainer(container.Serialized_id);
                 }
-                Containers.Remove(container);
-                RemoveContainer(container.Serialized_id);
             }
         }
+
         public static void RemoveContainer(int Id, bool RemoveDownloads = false)
         {
             ContainerViewModel container = GetContainer(Id);
             if (Containers.Contains(container))
             {
-                if (!RemoveDownloads)
+                using (LitedbSync.BeginBatch())
                 {
-                    MainContainer.AddRangeNodes(container.Nodes);
-                }
-                else
-                {
-                    foreach (DownloadViewModel node in container.Nodes)
+                    if (!RemoveDownloads)
                     {
-                        DownloadManager.Remove(node);
+                        MainContainer.AddRangeNodes(container.Nodes);
                     }
+                    else
+                    {
+                        foreach (DownloadViewModel node in container.Nodes.ToList())
+                        {
+                            DownloadManager.Remove(node);
+                        }
+                    }
+                    UnregisterContainer(container);
                 }
-                Containers.Remove(container);
             }
         }
+
         public static void DeselectContainer()
         {
             if (CurrentContainer != null)
@@ -153,20 +210,23 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 CurrentContainer = null;
             }
         }
+
         public static void PauseContainerNodes(ContainerViewModel container)
         {
-            foreach (DownloadViewModel node in container.Nodes)
+            foreach (DownloadViewModel node in container.Nodes.ToList())
             {
                 DownloadManager.SetStop(node);
             }
         }
+
         public static void StartContainerNodes(ContainerViewModel container)
         {
-            foreach (DownloadViewModel node in container.Nodes)
+            foreach (DownloadViewModel node in container.Nodes.ToList())
             {
                 DownloadManager.SetStart(node);
             }
         }
+
         public static void ChooseContainer(int id)
         {
             ContainerViewModel container = GetContainer(id);
@@ -174,14 +234,16 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 CurrentContainer.IsCurrentContainer = false;
             CurrentContainer = container;
             container.IsCurrentContainer = true;
-            if (OnSelectedContainerChanged != null)
-                OnSelectedContainerChanged(container, new EventArgs());
+            OnSelectedContainerChanged?.Invoke(container, EventArgs.Empty);
         }
+
         public static void MoveDownload(DownloadViewModel download, ContainerViewModel container)
         {
             if (download != null)
             {
-                ContainerViewModel? _container = download.Container;
+                ContainerViewModel? _container = download.ContainerId != -1 && ContainerExist(download.ContainerId)
+                    ? GetContainer(download.ContainerId)
+                    : null;
                 if (_container != null)
                 {
                     bool deleted = _container.DeleteDownload(download);
@@ -196,6 +258,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
             }
         }
         #endregion
+
         #region ContainerRepo
         public static BsonValue? SaveNewContainer(ContainerViewModel viewModel)
         {
@@ -213,9 +276,10 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 return null;
             }
         }
+
         public static void UpdateContainer(ContainerViewModel viewModel)
         {
-            if(viewModel.Serialized_id == null)
+            if (viewModel.Serialized_id == null)
                 viewModel.Serialized_id = new BsonValue(Guid.NewGuid());
             lock (viewModel)
             {
@@ -229,6 +293,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 }
             }
         }
+
         public static void RemoveContainer(BsonValue? id)
         {
             if (id != null)
@@ -247,6 +312,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 LogManager.Log(MessageLevel.Error, LogSection.Database, $"Fail to remove container: Container SID was null");
             }
         }
+
         public static void ClearContainers()
         {
             try
@@ -258,6 +324,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 LogManager.Log(MessageLevel.Error, LogSection.Database, $"Fail to CleanUp Containers: {ex.Message}");
             }
         }
+
         public static void LoadContainers()
         {
             List<ContainerViewModel> _containers = LitedbRepo<ContainerViewModel>.Get(LitedbRepo<ContainerViewModel>.ContainerColName).OrderBy((i) => i.Id).ToList();

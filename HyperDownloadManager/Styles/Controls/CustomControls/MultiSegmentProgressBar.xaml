@@ -15,17 +15,6 @@
         <Canvas x:Name="SegmentsCanvas"
                 Background="Transparent"
                 ClipToBounds="True"
-                SizeChanged="SegmentsCanvas_SizeChanged">
-            <Canvas.OpacityMask>
-                <VisualBrush>
-                    <VisualBrush.Visual>
-                        <Border CornerRadius="5"
-                                Background="Black"
-                                Width="{Binding ActualWidth, ElementName=SegmentsCanvas}"
-                                Height="{Binding ActualHeight, ElementName=SegmentsCanvas}"/>
-                    </VisualBrush.Visual>
-                </VisualBrush>
-            </Canvas.OpacityMask>
-        </Canvas>
+                SizeChanged="SegmentsCanvas_SizeChanged"/>
     </Border>
 </UserControl>

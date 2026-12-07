@@ -14,7 +14,7 @@ namespace HyperDownloadManager
     /// </summary>
     public partial class DownloadWindow : Window
     {
-        public DownloadViewModel model { get; private set; } = new DownloadViewModel();
+        public DownloadViewModel model { get; private set; }
 
         public DownloadWindow(DownloadViewModel viewModel)
         {
@@ -32,6 +32,7 @@ namespace HyperDownloadManager
         {
             InitializeComponent();
             DwmHelper.Attach(this);
+            this.model = new DownloadViewModel();
             this.Title = title;
         }
 
@@ -39,11 +40,17 @@ namespace HyperDownloadManager
         {
             try
             {
-                if (this.model.DetailPage is DownloadDetailView)
+                if (this.model.DetailPage is DownloadDetailView detailPage)
                 {
                     this.model.IsSeparateWindowOpen = false;
-                    this.model.DetailPage.NewWindow.Visibility = Visibility.Visible;
-                    this.model.DetailPage.BackToMain.Visibility = Visibility.Visible;
+                    this.model.DownloadWindow = null;
+                    this.MainFrame.Content = null;
+                    detailPage.NewWindow.Visibility = Visibility.Visible;
+                    detailPage.BackToMain.Visibility = Visibility.Visible;
+                    if (GlobalSupervisor.MainWindow?.mainFrame.Content != detailPage)
+                    {
+                        this.model.ReleaseDetailPage();
+                    }
                 }
             }
             catch (Exception ex)

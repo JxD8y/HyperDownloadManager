@@ -22,10 +22,7 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         {
             InitializeComponent();
             this.name.Text = ContainerManager.DefaultContainerName;
-            foreach (DownloadViewModel dvm in DownloadManager.DownloadViewModels)
-            {
-                downloadGrid.Items.Add(dvm);
-            }
+            downloadGrid.ItemsSource = DownloadManager.DownloadViewModels;
             path.Text = SettingSupervisor.GeneralSettings.DefaultDownloadFolder ?? IOUtility.GetSystemDownloadFolder() ?? "";
 
             downloadButtonContent.Content = $"Add Download: (0)";
@@ -140,9 +137,10 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         }
         private void addDownload_Click(object sender, RoutedEventArgs e)
         {
-            if (downloadGrid.SelectedItem is DownloadViewModel viewModel)
+            foreach (var item in downloadGrid.SelectedItems)
             {
-                this.selectedDownloads.Add(viewModel);
+                if (item is DownloadViewModel viewModel)
+                    this.selectedDownloads.Add(viewModel);
             }
             downloadGrid.UnselectAll();
             downloadButtonContent.Content = $"Add Download: ({selectedDownloads.Count})";

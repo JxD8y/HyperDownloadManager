@@ -1,19 +1,18 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
-using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using LiteDB;
-using System.Timers;
+using HyperDownloadManager.Repository;
 using HyperDownloadManager.ViewModels.Download.Container.Condition;
+using LiteDB;
 
 namespace HyperDownloadManager.ViewModels.Download.Container
 {
     public class ContainerViewModel : ViewModel
     {
-        const double CheckRemainingInterval = 2000;
         #region ContainerSettings
         [BsonIgnore]
         private string _name = "";
@@ -64,16 +63,6 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 serialized_id = new BsonValue(Guid.NewGuid());
             Serialized_id = serialized_id;
             this.CreationTime = DateTime.Now;
-            DownloadObserveTimer.Interval = 2000;
-            DownloadObserveTimer.Elapsed += DownloadObserveTimer_Elapsed;
-            DownloadObserveTimer.Start();
-
-        }
-
-        private void DownloadObserveTimer_Elapsed(object? sender, ElapsedEventArgs e)
-        {
-            this.Actives = Nodes.Count((d) => { return d.CurrentState == DownloadState.Downloading; });
-            this.Paused = Nodes.Count((d) => { return d.CurrentState == DownloadState.Paused; });
         }
 
         public ContainerViewModel()
@@ -82,31 +71,92 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         }
         #endregion
         #region DownloadManaging
-        private System.Timers.Timer DownloadObserveTimer = new System.Timers.Timer(CheckRemainingInterval);
+        private readonly HashSet<DownloadViewModel> nodeSet = new HashSet<DownloadViewModel>();
+        private readonly object countsLock = new object();
         [BsonIgnore]
         public ObservableCollection<DownloadViewModel> Nodes { get; set; } = new ObservableCollection<DownloadViewModel>();
         int actives = 0;
         [BsonIgnore]
-        public int Actives { get { return actives; } set { actives = value; OnPropertyChanged(); } }
-        
+        public int Actives { get { return actives; } set { if (actives != value) { actives = value; OnPropertyChanged(); } } }
+
         int paused = 0;
         [BsonIgnore]
-        public int Paused { get { return paused; } set { paused = value; OnPropertyChanged(); } }
-        public bool Completed { get { return Nodes.Count((d) => { return d.CurrentState == DownloadState.Completed; }) == Nodes.Count; } }
+        public int Paused { get { return paused; } set { if (paused != value) { paused = value; OnPropertyChanged(); } } }
+        public bool Completed { get { return Nodes.All(d => d.CurrentState == DownloadState.Completed); } }
+
+        public void OnNodeStateChanged(DownloadState? oldState, DownloadState? newState)
+        {
+            if (oldState == newState)
+                return;
+
+            lock (countsLock)
+            {
+                if (oldState == DownloadState.Downloading)
+                    Actives = Math.Max(0, actives - 1);
+                else if (oldState == DownloadState.Paused)
+                    Paused = Math.Max(0, paused - 1);
+
+                if (newState == DownloadState.Downloading)
+                    Actives = actives + 1;
+                else if (newState == DownloadState.Paused)
+                    Paused = paused + 1;
+            }
+        }
+
+        public void RefreshCounts()
+        {
+            int activeCount = 0;
+            int pausedCount = 0;
+            lock (countsLock)
+            {
+                foreach (DownloadViewModel d in Nodes)
+                {
+                    if (d.CurrentState == DownloadState.Downloading)
+                        activeCount++;
+                    else if (d.CurrentState == DownloadState.Paused)
+                        pausedCount++;
+                }
+                Actives = activeCount;
+                Paused = pausedCount;
+            }
+        }
         #endregion
         #region ContainerNodesOperation
         public DownloadViewModel GetNode(int id)
         {
             return Nodes[id];
         }
+
+        public bool ImportLoadedDownload(DownloadViewModel node)
+        {
+            if (node == null)
+                return false;
+
+            if (nodeSet.Add(node))
+            {
+                Nodes.Add(node);
+                node.ContainerId = Id;
+                this.IsEmpty = false;
+                OnNodeStateChanged(node.LastContainerCountState, node.CurrentState);
+                node.LastContainerCountState = node.CurrentState;
+                return true;
+            }
+            return false;
+        }
+
         public bool AddDownload(DownloadViewModel node, bool Move = false)
         {
             if (node.ContainerId != -1 && Move)
                 ContainerManager.MoveDownload(node, this);
-            if (!Nodes.Contains(node) && Nodes.Count != MaxCapacity && node.Serialized_id != null)
+
+            bool withinCapacity = IsMain || MaxCapacity <= 0 || Nodes.Count < MaxCapacity;
+            if (!nodeSet.Contains(node) && withinCapacity && node.Serialized_id != null)
             {
+                nodeSet.Add(node);
                 Nodes.Add(node);
                 node.ContainerId = Id;
+                OnNodeStateChanged(node.LastContainerCountState, node.CurrentState);
+                node.LastContainerCountState = node.CurrentState;
                 ContainerManager.UpdateContainer(this);
                 DownloadManager.UpdateDownload(node);
                 this.IsEmpty = false;
@@ -117,26 +167,42 @@ namespace HyperDownloadManager.ViewModels.Download.Container
 
         public bool ClearNodes()
         {
-            foreach (DownloadViewModel dvm in Nodes)
-            {
-                dvm.ContainerId = -1;
-                DownloadManager.UpdateDownload(dvm);
-                ContainerManager.UpdateContainer(this);
-            }
-            Nodes.Clear();
             if (Nodes.Count == 0)
             {
                 this.IsEmpty = true;
                 return true;
             }
-            return false;
+
+            using (LitedbSync.BeginBatch())
+            {
+                foreach (DownloadViewModel dvm in Nodes)
+                {
+                    dvm.ContainerId = -1;
+                    dvm.LastContainerCountState = null;
+                    DownloadManager.UpdateDownload(dvm);
+                }
+                nodeSet.Clear();
+                Nodes.Clear();
+                lock (countsLock)
+                {
+                    Actives = 0;
+                    Paused = 0;
+                }
+                ContainerManager.UpdateContainer(this);
+            }
+
+            this.IsEmpty = true;
+            return true;
         }
+
         public bool DeleteDownload(DownloadViewModel node)
         {
-            if (Nodes.Contains(node))
+            if (nodeSet.Remove(node))
             {
                 Nodes.Remove(node);
                 node.ContainerId = -1;
+                OnNodeStateChanged(node.LastContainerCountState, null);
+                node.LastContainerCountState = null;
                 DownloadManager.UpdateDownload(node);
                 ContainerManager.UpdateContainer(this);
                 this.IsEmpty = Nodes.Count == 0;
@@ -144,11 +210,15 @@ namespace HyperDownloadManager.ViewModels.Download.Container
             }
             return false;
         }
+
         public void AddRangeNodes(IEnumerable<DownloadViewModel> nodes)
         {
-            foreach (var node in nodes)
+            using (LitedbSync.BeginBatch())
             {
-                AddDownload(node, true);
+                foreach (var node in nodes.ToList())
+                {
+                    AddDownload(node, true);
+                }
                 this.IsEmpty = Nodes.Count == 0;
             }
         }
@@ -158,7 +228,6 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         {
             try
             {
-
                 if (this.StartConditionInfo.StartMode == ContainerStartMode.RelativeTime)
                 {
                     this.StartConditionInfo.StartCondition = new RelativeTimeContainerStartCondition(DateTime.Now, this.StartConditionInfo.StartAt);
@@ -169,7 +238,6 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                     this.StartConditionInfo.StartCondition = new AbsoluteTimeContainerStartCondition(this.StartConditionInfo.StartIn);
                     this.StartConditionInfo.StartCondition.Wait(this, this.conditionCancelToken.Token);
                 }
-                
             }
             catch { }
             finally
@@ -177,12 +245,13 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 this.StartConditionInfo.StartMode = ContainerStartMode.Instant;
             }
         }
+
         public async void StartAllDownload(bool ignoreCondition = false)
         {
             if (!ignoreCondition)
-                await Task.Run(DoCondition, this.conditionCancelToken.Token); 
+                await Task.Run(DoCondition, this.conditionCancelToken.Token);
 
-            foreach (DownloadViewModel downloadViewModel in Nodes)
+            foreach (DownloadViewModel downloadViewModel in Nodes.ToList())
             {
                 if (downloadViewModel.CurrentState != DownloadState.Completed)
                 {
@@ -190,9 +259,10 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 }
             }
         }
+
         public void PauseAllDownload()
         {
-            foreach (DownloadViewModel downloadViewModel in Nodes)
+            foreach (DownloadViewModel downloadViewModel in Nodes.ToList())
             {
                 if (downloadViewModel.CurrentState != DownloadState.Completed)
                 {
@@ -203,6 +273,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 }
             }
         }
+
         public void ResetContainer()
         {
             this.MaxOccupied = -1;
@@ -212,7 +283,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         }
         #endregion
         #region Validators
-        public static bool ValidateName(string name,string currentName = "")
+        public static bool ValidateName(string name, string currentName = "")
         {
             return !string.IsNullOrEmpty(name) && !name.Contains("\"") && !name.Contains("'") && !name.Contains("\\") && (!ContainerManager.ContainerExist(name) || name == currentName);
         }

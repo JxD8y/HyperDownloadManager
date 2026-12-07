@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -14,6 +15,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.DownloadDialog;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
@@ -32,9 +34,18 @@ namespace HyperDownloadManager.Views
     public partial class Downloads : Page
     {
         int selected_id = 0;
+        private DownloadViewModel? selectedDownload;
+        private readonly DispatcherTimer searchDebounceTimer;
+
         public Downloads()
         {
             InitializeComponent();
+            searchDebounceTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(120)
+            };
+            searchDebounceTimer.Tick += SearchDebounceTimer_Tick;
+
             DelDownload.IsEnabled = false;
             ContainerCombo.DataContext = ContainerManager.Containers;
 
@@ -58,6 +69,11 @@ namespace HyperDownloadManager.Views
             stateButton.IsEnabled = false;
             Filter_MouseLeftButtonDown(CompletedFilter, null);
         }
+        private void SearchDebounceTimer_Tick(object? sender, EventArgs e)
+        {
+            searchDebounceTimer.Stop();
+            ApplySearchAndFilter();
+        }
         private void ContainerManager_OnSelectedContainerChanged(object? sender, EventArgs e)
         {
             ContainerCombo.DataContext = ContainerManager.Containers;
@@ -68,25 +84,23 @@ namespace HyperDownloadManager.Views
 
         public void FocusDownloadList()
         {
-            DownloadScroller.Focus();
-        }
-
-        private List<DownloadViewModel> GetVisibleDownloads()
-        {
-            return downloadscontainer.Items.OfType<DownloadViewModel>().ToList();
+            downloadscontainer.Focus();
         }
 
         private DownloadViewModel? GetSelectedDownload()
         {
-            if (selected_id == 0)
+            if (selected_id == 0 || selectedDownload == null)
                 return null;
-            return GetVisibleDownloads().FirstOrDefault(d => d.Id == selected_id);
+            return MatchesCurrentFilter(selectedDownload) ? selectedDownload : null;
         }
 
         private void ClearSelection()
         {
-            foreach (var downloadView in DownloadManager.DownloadViewModels)
-                downloadView.Selected = false;
+            if (selectedDownload != null)
+            {
+                selectedDownload.Selected = false;
+                selectedDownload = null;
+            }
 
             selected_id = 0;
             DelDownload.IsEnabled = false;
@@ -100,9 +114,10 @@ namespace HyperDownloadManager.Views
 
         private void SelectDownloadRow(DownloadViewModel downloadViewModel, bool scrollIntoView = false)
         {
-            foreach (var downloadView in DownloadManager.DownloadViewModels)
-                downloadView.Selected = false;
+            if (selectedDownload != null && !ReferenceEquals(selectedDownload, downloadViewModel))
+                selectedDownload.Selected = false;
 
+            selectedDownload = downloadViewModel;
             downloadViewModel.Selected = true;
             downloadViewModel.ErrorMessage = "";
             selected_id = downloadViewModel.Id;
@@ -112,10 +127,7 @@ namespace HyperDownloadManager.Views
 
             if (scrollIntoView)
             {
-                if (downloadscontainer.ItemContainerGenerator.ContainerFromItem(downloadViewModel) is FrameworkElement element)
-                {
-                    element.BringIntoView();
-                }
+                downloadscontainer.ScrollIntoView(downloadViewModel);
             }
         }
 
@@ -180,7 +192,7 @@ namespace HyperDownloadManager.Views
                 }
                 else if (!downloadViewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
                 {
-                    GlobalSupervisor.MainWindow.mainFrame.Content = downloadViewModel.DetailPage;
+                    GlobalSupervisor.MainWindow.mainFrame.Content = downloadViewModel.GetOrCreateDetailPage();
                 }
             }
             catch (Exception ex)
@@ -416,7 +428,7 @@ namespace HyperDownloadManager.Views
             DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
             if (viewModel != null && !viewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
             {
-                GlobalSupervisor.MainWindow.mainFrame.Content = viewModel.DetailPage;
+                GlobalSupervisor.MainWindow.mainFrame.Content = viewModel.GetOrCreateDetailPage();
             }
         }
 
@@ -426,7 +438,6 @@ namespace HyperDownloadManager.Views
             if (viewModel != null && !string.IsNullOrWhiteSpace(viewModel.CurrentUrl))
             {
                 Clipboard.SetText(viewModel.CurrentUrl);
-                LogManager.Log(MessageLevel.Info, LogSection.Download, $"Copied URL for: {viewModel.DownloadName}");
             }
         }
 
@@ -436,6 +447,8 @@ namespace HyperDownloadManager.Views
             if (viewModel != null &&
                 await DialogManager.ShowMessageBox("Do you want to Remove this Download?\nFile will be removed", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
             {
+                if (ReferenceEquals(selectedDownload, viewModel))
+                    ClearSelection();
                 DownloadManager.Remove(viewModel);
             }
         }
@@ -443,10 +456,10 @@ namespace HyperDownloadManager.Views
         private void downloadSettingsContext_Click(object sender, RoutedEventArgs e)
         {
             DownloadViewModel? downloadViewModel = GetDownloadFromMenuItem(sender);
-            if (downloadViewModel != null && downloadViewModel.DownloadSettingsPage != null)
+            if (downloadViewModel != null)
             {
-                downloadViewModel.DownloadSettingsPage = new DownloadSettingsView(downloadViewModel);
-                DialogManager.ShowDialog("Download Settings", downloadViewModel.DownloadSettingsPage, DialogMode.InApp);
+                var settingsPage = new DownloadSettingsView(downloadViewModel);
+                DialogManager.ShowDialog("Download Settings", settingsPage, DialogMode.InApp);
             }
         }
 
@@ -490,19 +503,16 @@ namespace HyperDownloadManager.Views
 
         private void DownloadScroller_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            ScrollViewer scrollViewer = (ScrollViewer)sender;
-            Point clickPoint = e.GetPosition(scrollViewer);
             bool isItemClicked = false;
-            DelDownload.IsEnabled = false;
-            stateButton.IsEnabled = false;
-            foreach (var item in downloadscontainer.Items)
+            DependencyObject? current = e.OriginalSource as DependencyObject;
+            while (current != null && !ReferenceEquals(current, downloadscontainer))
             {
-                var itemContainer = downloadscontainer.ItemContainerGenerator.ContainerFromItem(item) as FrameworkElement;
-                if (itemContainer != null && itemContainer.IsMouseOver)
+                if (current is ListBoxItem || (current is FrameworkElement fe && fe.DataContext is DownloadViewModel))
                 {
                     isItemClicked = true;
                     break;
                 }
+                current = VisualTreeHelper.GetParent(current);
             }
 
             if (!isItemClicked)
@@ -559,7 +569,8 @@ namespace HyperDownloadManager.Views
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            ApplySearchAndFilter();
+            searchDebounceTimer.Stop();
+            searchDebounceTimer.Start();
         }
 
         private void FilterButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
@@ -598,23 +609,24 @@ namespace HyperDownloadManager.Views
 
         private void NavigateSelection(int delta, bool toStart = false, bool toEnd = false)
         {
-            List<DownloadViewModel> visible = GetVisibleDownloads();
-            if (visible.Count == 0)
+            int count = downloadscontainer.Items.Count;
+            if (count == 0)
                 return;
 
-            int currentIndex = selected_id != 0
-                ? visible.FindIndex(d => d.Id == selected_id)
+            int currentIndex = selectedDownload != null
+                ? downloadscontainer.Items.IndexOf(selectedDownload)
                 : -1;
 
             int targetIndex = toStart
                 ? 0
                 : toEnd
-                    ? visible.Count - 1
-                    : KeyboardHelper.GetNextListIndex(currentIndex, visible.Count, delta);
+                    ? count - 1
+                    : KeyboardHelper.GetNextListIndex(currentIndex, count, delta);
 
-            if (targetIndex >= 0 && targetIndex < visible.Count)
+            if (targetIndex >= 0 && targetIndex < count &&
+                downloadscontainer.Items[targetIndex] is DownloadViewModel target)
             {
-                SelectDownloadRow(visible[targetIndex], scrollIntoView: true);
+                SelectDownloadRow(target, scrollIntoView: true);
                 FocusDownloadList();
             }
         }
@@ -637,9 +649,8 @@ namespace HyperDownloadManager.Views
                 DialogManager.ShowDialog("New Download", new NewDownloadDialog(url, targetContainer));
                 return true;
             }
-            catch (Exception ex)
+            catch
             {
-                LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Failed to read clipboard URL: {ex.Message}");
                 return false;
             }
         }
@@ -719,7 +730,7 @@ namespace HyperDownloadManager.Views
                     return;
                 }
 
-                if (e.Key == Key.Enter && GetVisibleDownloads().Count > 0)
+                if (e.Key == Key.Enter && downloadscontainer.Items.Count > 0)
                 {
                     if (GetSelectedDownload() == null)
                         NavigateSelection(0, toStart: true);
@@ -745,7 +756,6 @@ namespace HyperDownloadManager.Views
                         if (!string.IsNullOrWhiteSpace(selected.CurrentUrl))
                         {
                             Clipboard.SetText(selected.CurrentUrl);
-                            LogManager.Log(MessageLevel.Info, LogSection.Download, $"Copied URL for: {selected.DownloadName}");
                         }
                         e.Handled = true;
                         return;
@@ -765,10 +775,10 @@ namespace HyperDownloadManager.Views
                         e.Handled = true;
                         return;
                     case Key.E:
-                        if (!selected.IsCompleted && selected.DownloadSettingsPage != null)
+                        if (!selected.IsCompleted)
                         {
-                            selected.DownloadSettingsPage = new DownloadSettingsView(selected);
-                            DialogManager.ShowDialog("Download Settings", selected.DownloadSettingsPage, DialogMode.InApp);
+                            var settingsPage = new DownloadSettingsView(selected);
+                            DialogManager.ShowDialog("Download Settings", settingsPage, DialogMode.InApp);
                         }
                         e.Handled = true;
                         return;
@@ -834,6 +844,34 @@ namespace HyperDownloadManager.Views
             }
         }
 
+        private bool MatchesCurrentFilter(DownloadViewModel v)
+        {
+            if (AllRunningFilter.Visibility == Visibility.Visible)
+            {
+                if (!v.IsWorking)
+                    return false;
+            }
+            else if (PausedFilter.Visibility == Visibility.Visible)
+            {
+                if (v.IsWorking || v.IsCompleted)
+                    return false;
+            }
+            else if (CompletedFilter.Visibility == Visibility.Visible)
+            {
+                if (!v.IsCompleted)
+                    return false;
+            }
+
+            string query = SearchBox.Text?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(query))
+            {
+                if (!(v.DownloadName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                    return false;
+            }
+
+            return true;
+        }
+
         private void ApplySearchAndFilter()
         {
             var nodes = ContainerManager.CurrentContainer?.Nodes;
@@ -843,21 +881,56 @@ namespace HyperDownloadManager.Views
                 return;
             }
 
-            IEnumerable<DownloadViewModel> filtered = nodes;
-            if (AllRunningFilter.Visibility == Visibility.Visible)
-                filtered = filtered.Where(v => v.IsWorking);
-            else if (PausedFilter.Visibility == Visibility.Visible)
-                filtered = filtered.Where(v => !v.IsWorking && !v.IsCompleted);
-            else if (CompletedFilter.Visibility == Visibility.Visible)
-                filtered = filtered.Where(v => v.IsCompleted);
-
-            string query = SearchBox.Text?.Trim() ?? string.Empty;
-            if (!string.IsNullOrEmpty(query))
+            if (!ReferenceEquals(downloadscontainer.ItemsSource, nodes))
             {
-                filtered = filtered.Where(x => x.DownloadName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+                downloadscontainer.ItemsSource = nodes;
             }
 
-            downloadscontainer.ItemsSource = filtered;
+            ICollectionView view = CollectionViewSource.GetDefaultView(nodes);
+            if (view == null)
+                return;
+
+            bool filterRunning = AllRunningFilter.Visibility == Visibility.Visible;
+            bool filterPaused = PausedFilter.Visibility == Visibility.Visible;
+            bool filterCompleted = CompletedFilter.Visibility == Visibility.Visible;
+            string query = SearchBox.Text?.Trim() ?? string.Empty;
+
+            if (!filterRunning && !filterPaused && !filterCompleted && string.IsNullOrEmpty(query))
+            {
+                view.Filter = null;
+            }
+            else
+            {
+                view.Filter = item =>
+                {
+                    if (item is not DownloadViewModel v)
+                        return false;
+                    if (filterRunning && !v.IsWorking)
+                        return false;
+                    if (filterPaused && (v.IsWorking || v.IsCompleted))
+                        return false;
+                    if (filterCompleted && !v.IsCompleted)
+                        return false;
+                    if (!string.IsNullOrEmpty(query) &&
+                        !(v.DownloadName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                    {
+                        return false;
+                    }
+                    return true;
+                };
+            }
+
+            if (view is ICollectionViewLiveShaping liveShaping && liveShaping.CanChangeLiveFiltering)
+            {
+                bool statusFilterActive = filterRunning || filterPaused || filterCompleted;
+                liveShaping.LiveFilteringProperties.Clear();
+                if (statusFilterActive)
+                {
+                    liveShaping.LiveFilteringProperties.Add(nameof(DownloadViewModel.IsWorking));
+                    liveShaping.LiveFilteringProperties.Add(nameof(DownloadViewModel.IsCompleted));
+                }
+                liveShaping.IsLiveFiltering = statusFilterActive;
+            }
         }
 
         private void Filter_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)

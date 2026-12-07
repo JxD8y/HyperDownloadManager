@@ -39,12 +39,12 @@ namespace HyperDownloadManager.Views.Pages.Download
             }
             foreach (DownloadViewModel dvm in DownloadManager.DownloadViewModels)
             {
-                if(dvm.ContainerId == this.model.Id)
+                if (dvm.ContainerId == this.model.Id)
                 {
                     selectedDownloads.Add(dvm);
-                }   
-                downloadGrid.Items.Add(dvm);
+                }
             }
+            downloadGrid.ItemsSource = DownloadManager.DownloadViewModels;
             downloadButtonContent.Content = $"Add Download: ({selectedDownloads.Count})";
         }
 
@@ -155,9 +155,10 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void addDownload_Click(object sender, RoutedEventArgs e)
         {
-            if (downloadGrid.SelectedItem != null && downloadGrid.SelectedItem is  DownloadViewModel viewModel)
+            foreach (var item in downloadGrid.SelectedItems)
             {
-                this.selectedDownloads.Add(viewModel);
+                if (item is DownloadViewModel viewModel)
+                    this.selectedDownloads.Add(viewModel);
             }
             downloadGrid.UnselectAll();
             downloadButtonContent.Content = $"Add Download: ({selectedDownloads.Count})";

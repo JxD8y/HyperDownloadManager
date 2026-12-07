@@ -63,7 +63,6 @@ namespace HyperDownloadManager
                 SettingsPage = new Settings();
                 Application.Current.DispatcherUnhandledException += Current_DispatcherUnhandledException;
                 TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
-                LogManager.Log(MessageLevel.Info, LogSection.Init, "Initialization Completed");
             }
             catch (Exception ex)
             {

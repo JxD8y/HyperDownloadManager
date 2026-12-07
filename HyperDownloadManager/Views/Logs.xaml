@@ -53,7 +53,12 @@
                           GridLinesVisibility="Horizontal"
                           HeadersVisibility="Column"
                           IsReadOnly="True"
-                          ItemsSource="{Binding logmodelView}"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          EnableRowVirtualization="True"
+                          EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
                           x:Name="Loglist"
                           AutoGenerateColumns="False"
                           Background="Transparent">
