@@ -23,7 +23,7 @@ namespace HyperDownloadManager.ViewModels.Settings
         private int lowSpeedGraceMs = 4000;
         private bool enableTailSplitting = true;
         private long minTailSplitBytes = 256 * 1024;
-        private bool enableAdaptiveConnections = true;
+        private bool enableAdaptiveConnections = false;
         public NetworkSettingsViewModel()
         {
             this.BufferSize = 65536;

@@ -39,6 +39,7 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         private bool linkMultimode = false;
         private string destinationFolder = "";
         private DownloadUriInfo? remoteInfo;
+        private CancellationTokenSource? probeCts;
 
         public NewDownloadDialog(string Url,ContainerViewModel container):this()
         {
@@ -107,28 +108,59 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         }
         #endregion
         #region LinkEvents
-        private async Task<DownloadUriInfo?> GetUriInfo(Uri url)
+        private ConfigViewModel CreateProbeConfig()
+        {
+            ConfigViewModel probeConfig = defaultConfig.Clone();
+            string? customReferer = RefererBox?.Text?.Trim();
+            if (!string.IsNullOrWhiteSpace(customReferer))
+            {
+                probeConfig.Headers = CoreFactory.MergeHeaders(probeConfig.Headers, $"Referer: {customReferer}");
+            }
+            return probeConfig;
+        }
+
+        private async Task<DownloadUriInfo?> GetUriInfo(Uri url, CancellationToken cancellationToken = default)
         {
             try
             {
                 catching = true;
-                DownloadUriInfo? uriInfo = await HttpDownloadCore.GetUrlInfo(url,this.defaultConfig);
+                UrlProbeResult probeResult = await HttpDownloadCore.ProbeUrlAsync(url, CreateProbeConfig(), cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                    return null;
+
+                DownloadUriInfo? uriInfo = probeResult.Info;
                 if (uriInfo == null)
                 {
-                    ShowNotifyMessage("fail to get file info", true);
+                    string message = probeResult.FailureReason switch
+                    {
+                        UrlProbeFailureReason.UnexpectedHtmlErrorPage =>
+                            "Server returned a web/error page instead of a file. Try setting a Referer in Advanced Options.",
+                        UrlProbeFailureReason.AccessDenied =>
+                            "Server denied access (HTTP 403/401). Try setting a Referer in Advanced Options.",
+                        _ => "fail to get file info"
+                    };
+                    int duration = probeResult.FailureReason == UrlProbeFailureReason.None ? 1000 : 3000;
+                    ShowNotifyMessage(message, true, duration);
                     return null;
                 }
                 int port = url.Port > 0 ? url.Port : (string.Equals(url.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ? 80 : 443);
                 long ping = NetworkUtility.GetServerPing(url.Host, port);
                 uriInfo.Ping = ping;
                 uriInfo.Icon = IOUtility.GetFileIcon(uriInfo.FileName);
-                catching = false;
                 return uriInfo;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return null;
             }
             catch (Exception ex)
             {
                 ShowNotifyMessage($"an error occurred {ex.Message}");
                 return null;
+            }
+            finally
+            {
+                catching = false;
             }
         }
 
@@ -145,16 +177,33 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 }
             }
         }
+
+        private void RefererBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!linkMultimode && !string.IsNullOrWhiteSpace(Link?.textbox?.Text))
+            {
+                Link_TextChanged(this, e);
+            }
+        }
+
         private async void Link_TextChanged(object sender, TextChangedEventArgs e)
         {
             if (!linkMultimode)
             {
                 string link = Link.textbox.Text;
-                Uri _url;
-                if (NetworkUtility.isUrl(link, out _url))
+                if (NetworkUtility.isUrl(link, out Uri? _url) && _url != null)
                 {
+                    probeCts?.Cancel();
+                    probeCts?.Dispose();
+                    probeCts = new CancellationTokenSource();
+                    CancellationToken token = probeCts.Token;
+
                     FileIcon.Visibility = Visibility.Collapsed;
-                    remoteInfo = await GetUriInfo(_url);
+                    DownloadUriInfo? probed = await GetUriInfo(_url, token);
+                    if (token.IsCancellationRequested)
+                        return;
+
+                    remoteInfo = probed;
                     if (remoteInfo != null)
                     {
                         filename.Content = IOUtility.AdjustFileNameString(remoteInfo.FileName);
@@ -269,12 +318,14 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 Settings.Visibility = Visibility.Visible;
                 multiDownloadGrid.Height = 120;
                 expanded = true;
+                Dispatcher.BeginInvoke(() => Settings.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
             }
             else
             {
                 multiDownloadGrid.Height = linkMultimode ? 170 : 120;
                 Settings.Visibility = Visibility.Collapsed;
                 expanded = false;
+                ContentScrollViewer.ScrollToTop();
             }
         }
         private void multiLinkMode_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -433,6 +484,11 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         private bool PrepareLocalSettings()
         {
             defaultConfig = new ConfigViewModel();
+            string? customReferer = RefererBox?.Text?.Trim();
+            if (!string.IsNullOrWhiteSpace(customReferer))
+            {
+                defaultConfig.Headers = CoreFactory.MergeHeaders(defaultConfig.Headers, $"Referer: {customReferer}");
+            }
             ProxyType proxyType = ViewModels.Proxy.ProxyType.None;
             if (!string.IsNullOrEmpty(proxyhost.Text))
             {

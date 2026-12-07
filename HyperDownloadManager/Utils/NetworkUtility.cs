@@ -21,6 +21,7 @@ namespace HyperDownloadManager.Utils
     {
         private static bool Observing = false;
         private static CancellationTokenSource ConnectionCheckerCancellationToken = new CancellationTokenSource();
+        private static readonly object ConnectivityObserverLock = new object();
         public static string DefaultPingHost1 = "4.2.2.4";
         public static string DefaultPingHost2 = "google.com";
         public const long BUFFERSIZE = 2048;
@@ -30,16 +31,28 @@ namespace HyperDownloadManager.Utils
         static bool lastStateNetwork = true;
         public async static void StartNetworkConnectivityObservation()
         {
-            if (GlobalSupervisor.GeneralSettingsViewModel.NotifyOnState)
+            if (!GlobalSupervisor.GeneralSettingsViewModel.NotifyOnState)
+                return;
+
+            CancellationToken token;
+            lock (ConnectivityObserverLock)
             {
-                if (!Observing)
+                if (Observing)
+                    return;
+
+                Observing = true;
+                ConnectionCheckerCancellationToken = new CancellationTokenSource();
+                token = ConnectionCheckerCancellationToken.Token;
+            }
+
+            try
+            {
+                await Task.Run(async () =>
                 {
-                    Observing = true;
-                    ConnectionCheckerCancellationToken = new CancellationTokenSource();
-                    await Task.Run(async () =>
+                    int consecutiveFailures = 0;
+                    while (!token.IsCancellationRequested)
                     {
-                        int consecutiveFailures = 0;
-                        while (!ConnectionCheckerCancellationToken.IsCancellationRequested)
+                        try
                         {
                             bool probeOk = ProbeInternetConnectivity();
                             if (probeOk)
@@ -60,10 +73,20 @@ namespace HyperDownloadManager.Utils
                                     OnNetworkConnectivityChanged(null, false);
                                 }
                             }
-                            await Task.Delay(3000);
                         }
-                    });
-                }
+                        catch
+                        {
+                        }
+
+                        await Task.Delay(3000, token).ConfigureAwait(false);
+                    }
+                }, token);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch
+            {
             }
         }
 
@@ -87,9 +110,13 @@ namespace HyperDownloadManager.Utils
         }
         public static void StopNetworkConnectivityObservation()
         {
-            ConnectionCheckerCancellationToken.Cancel();
-            ConnectionCheckerCancellationToken = new CancellationTokenSource();
-            Observing = false;
+            lock (ConnectivityObserverLock)
+            {
+                try { ConnectionCheckerCancellationToken.Cancel(); } catch { }
+                try { ConnectionCheckerCancellationToken.Dispose(); } catch { }
+                ConnectionCheckerCancellationToken = new CancellationTokenSource();
+                Observing = false;
+            }
         }
         #endregion
         #region Utils
@@ -157,9 +184,10 @@ namespace HyperDownloadManager.Utils
             try
             {
                 using var tcp = new TcpClient();
+                using var cts = new CancellationTokenSource(timeoutMs);
                 var sw = Stopwatch.StartNew();
-                Task connectTask = tcp.ConnectAsync(host, port);
-                if (connectTask.Wait(timeoutMs) && tcp.Connected)
+                tcp.ConnectAsync(host, port, cts.Token).AsTask().GetAwaiter().GetResult();
+                if (tcp.Connected)
                 {
                     sw.Stop();
                     return Math.Max(1, sw.ElapsedMilliseconds);

@@ -59,6 +59,12 @@ namespace HyperDownloadManager.ViewModels.Download
         public static DownloadViewModel Create(DownloadUriInfo downloadInfo,ConfigViewModel configViewModel, ContainerViewModel containerViewModel)
         {
             ConfigViewModel effectiveConfig = configViewModel ?? new ConfigViewModel();
+            if (!string.IsNullOrWhiteSpace(downloadInfo.ResolvedHeaders))
+            {
+                effectiveConfig.Headers = DownloadCore.CoreFactory.MergeHeaders(
+                    effectiveConfig.Headers,
+                    downloadInfo.ResolvedHeaders);
+            }
             if (!downloadInfo.Resumable || downloadInfo.Size.OriginData <= 0)
             {
                 effectiveConfig.Connections = 1;

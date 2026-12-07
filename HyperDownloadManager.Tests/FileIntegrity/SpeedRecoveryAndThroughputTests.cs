@@ -159,32 +159,38 @@ namespace HyperDownloadManager.Tests.FileIntegrity
         }
 
         [Fact]
-        public async Task AdaptiveConnections_ScalesUpFromSingleConnectionWhenThrottledPerConnection()
+        public async Task SpeedRecovery_DoesNotCreateNewConnections_AndRecyclesExistingConnectionsOnly()
         {
             await using var server = new FaultInjectingHttpServer(1024 * 1024 + 33);
-            // Every connection is capped to ~46 KB/s (16 KB per 350 ms), so scaling up adds parallel sockets.
-            server.FaultPolicy = (_, _) => (null, null, 350);
+            int requestSeq = 0;
+            // First 2 connections are heavily throttled (~46 KB/s); recycled connections run at full speed.
+            server.FaultPolicy = (_, _) =>
+            {
+                int n = Interlocked.Increment(ref requestSeq);
+                return n <= 2 ? (null, null, 350) : (null, null, 0);
+            };
 
-            string dir = env.CreateCaseDirectory(nameof(AdaptiveConnections_ScalesUpFromSingleConnectionWhenThrottledPerConnection));
-            string savePath = Path.Combine(dir, "adaptive_scale.bin");
+            string dir = env.CreateCaseDirectory(nameof(SpeedRecovery_DoesNotCreateNewConnections_AndRecyclesExistingConnectionsOnly));
+            string savePath = Path.Combine(dir, "no_scale_up.bin");
 
             DownloadViewModel model = DownloadTestEnvironment.CreateModel(
-                server.FileUrl, savePath, server.Payload.Length, resumable: true, connections: 1);
+                server.FileUrl, savePath, server.Payload.Length, resumable: true, connections: 2);
 
             model.Supervisor!.EnableAdaptiveConnectionsOverride = true;
             model.Supervisor.EnableTailSplittingOverride = true;
-            model.Supervisor.EnableLowSpeedRecoveryOverride = false;
+            model.Supervisor.EnableLowSpeedRecoveryOverride = true;
             model.Supervisor.LowSpeedThresholdBytesPerSecOverride = 128 * 1024;
-            model.Supervisor.LowSpeedGraceMsOverride = 500;
-            model.Supervisor.LowSpeedCheckSecondsOverride = 2;
+            model.Supervisor.LowSpeedGraceMsOverride = 300;
+            model.Supervisor.LowSpeedCheckSecondsOverride = 1;
             model.Supervisor.MinTailSplitBytesOverride = 65536;
 
             await model.Supervisor.StartAsync(ignoreCondition: true);
             DownloadState finalState = await DownloadTestEnvironment.WaitUntilTerminalAsync(model, TimeSpan.FromSeconds(30));
 
             Assert.Equal(DownloadState.Completed, finalState);
-            Assert.True(model.Supervisor.AdaptiveScaleUpCount >= 1, $"Expected >= 1 adaptive scale-up, got {model.Supervisor.AdaptiveScaleUpCount}");
-            Assert.True(model.ConfigViewModel!.Connections > 1, $"Expected Connections > 1 after scale-up, got {model.ConfigViewModel.Connections}");
+            Assert.Equal(0, model.Supervisor.AdaptiveScaleUpCount);
+            Assert.Equal(2u, model.ConfigViewModel!.Connections);
+            Assert.True(model.Supervisor.SectionRecycleCount >= 1, $"Expected >= 1 section recycle, got {model.Supervisor.SectionRecycleCount}");
             Assert.Equal(server.ExpectedSha256, FaultInjectingHttpServer.ComputeFileSha256(savePath));
         }
 
@@ -232,6 +238,63 @@ namespace HyperDownloadManager.Tests.FileIntegrity
             Assert.Equal(0, model.Supervisor.SectionRecycleCount);
             Assert.Equal(0, model.Supervisor.AdaptiveScaleUpCount);
             Assert.Equal(server.ExpectedSha256, FaultInjectingHttpServer.ComputeFileSha256(savePath));
+        }
+
+        [Fact]
+        public async Task SpeedRecovery_InternetDropMidDownload_PreservesConnectionCountAndRecoversSha256()
+        {
+            await using var server = new FaultInjectingHttpServer(1024 * 1024 + 77);
+            int requestSeq = 0;
+            // First 10 requests simulate a sudden connection stall/drop (first chunk delayed ~4s, then normal on recycled connections).
+            server.FaultPolicy = (_, _) =>
+            {
+                int n = Interlocked.Increment(ref requestSeq);
+                if (n <= 10)
+                    return (null, null, 4000);
+                return (null, null, 0);
+            };
+
+            string dir = env.CreateCaseDirectory(nameof(SpeedRecovery_InternetDropMidDownload_PreservesConnectionCountAndRecoversSha256));
+            string savePath = Path.Combine(dir, "internet_drop_10_conns.bin");
+
+            DownloadViewModel model = DownloadTestEnvironment.CreateModel(
+                server.FileUrl, savePath, server.Payload.Length, resumable: true, connections: 10);
+
+            model.Supervisor!.EnableAdaptiveConnectionsOverride = true;
+            model.Supervisor.EnableTailSplittingOverride = true;
+            model.Supervisor.EnableLowSpeedRecoveryOverride = true;
+            model.Supervisor.LowSpeedThresholdBytesPerSecOverride = 64 * 1024;
+            model.Supervisor.LowSpeedGraceMsOverride = 300;
+            model.Supervisor.LowSpeedCheckSecondsOverride = 1;
+            model.Supervisor.MinTailSplitBytesOverride = 65536;
+
+            await model.Supervisor.StartAsync(ignoreCondition: true);
+            DownloadState finalState = await DownloadTestEnvironment.WaitUntilTerminalAsync(model, TimeSpan.FromSeconds(30));
+
+            Assert.Equal(DownloadState.Completed, finalState);
+            Assert.Equal(0, model.Supervisor.AdaptiveScaleUpCount);
+            Assert.Equal(10u, model.ConfigViewModel!.Connections);
+            Assert.True(model.Supervisor.SectionRecycleCount >= 1, $"Expected >= 1 recycled connection, got {model.Supervisor.SectionRecycleCount}");
+            Assert.Equal(server.ExpectedSha256, FaultInjectingHttpServer.ComputeFileSha256(savePath));
+        }
+
+        [Fact]
+        public void ZeroProgressMultiSection_RepartitionToSingleConnection_SucceedsWithoutThrowing()
+        {
+            string dir = env.CreateCaseDirectory(nameof(ZeroProgressMultiSection_RepartitionToSingleConnection_SucceedsWithoutThrowing));
+            string savePath = Path.Combine(dir, "zero_progress_repart.bin");
+
+            DownloadViewModel model = DownloadTestEnvironment.CreateModel(
+                "http://127.0.0.1:1/test.bin", savePath, 1024 * 1024, resumable: true, connections: 4);
+            var io = model.Supervisor!.IOCore;
+
+            io.PrepareOrRepartitionSections(4, out _);
+            Assert.Equal(4, model.Sections.Count);
+
+            // With 0 bytes downloaded, reducing back down to 1 connection must succeed cleanly.
+            io.PrepareOrRepartitionSections(1, out bool repartitioned);
+            Assert.True(repartitioned);
+            Assert.Single(model.Sections);
         }
     }
 }

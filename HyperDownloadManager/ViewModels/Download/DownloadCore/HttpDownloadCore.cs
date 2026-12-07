@@ -13,6 +13,21 @@ using HyperDownloadManager.ViewModels.Proxy;
 
 namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 {
+    public enum UrlProbeFailureReason
+    {
+        None,
+        UnexpectedHtmlErrorPage,
+        AccessDenied,
+        NotFoundOrHttpError,
+        NetworkOrTimeout
+    }
+
+    public sealed record UrlProbeResult(
+        DownloadUriInfo? Info,
+        UrlProbeFailureReason FailureReason = UrlProbeFailureReason.None,
+        HttpStatusCode? StatusCode = null,
+        string? ErrorDetail = null);
+
     internal class HttpDownloadCore : IDownloadCore
     {
         #region Properties
@@ -144,30 +159,303 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             return configViewModel.ProxyViewModel;
         }
 
-        public static async Task<DownloadUriInfo?> GetUrlInfo(Uri uri, ConfigViewModel? configViewModel)
+        private const string ModernChromeUserAgent =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+        private static bool HasHtmlExtension(Uri? uri)
         {
             if (uri == null)
-                throw new ArgumentNullException(nameof(uri), "uri was null");
+                return false;
 
-            configViewModel ??= new ConfigViewModel();
+            string ext = Path.GetExtension(uri.LocalPath);
+            return string.Equals(ext, ".html", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(ext, ".htm", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(ext, ".xhtml", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(ext, ".mhtml", StringComparison.OrdinalIgnoreCase);
+        }
 
-            IEnumerable<string> configuredHeaders = (configViewModel.Headers ?? string.Empty)
-                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        private static bool HasExplicitNonHtmlFileExtension(Uri? uri)
+        {
+            if (uri == null)
+                return false;
 
-            if (!configuredHeaders.Any())
-                configuredHeaders = CoreFactory.NecessaryHeaders;
+            string ext = Path.GetExtension(uri.LocalPath);
+            if (string.IsNullOrWhiteSpace(ext))
+                return false;
 
+            return !HasHtmlExtension(uri) &&
+                   !string.Equals(ext, ".php", StringComparison.OrdinalIgnoreCase) &&
+                   !string.Equals(ext, ".asp", StringComparison.OrdinalIgnoreCase) &&
+                   !string.Equals(ext, ".aspx", StringComparison.OrdinalIgnoreCase) &&
+                   !string.Equals(ext, ".jsp", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsUnexpectedHtmlResponse(Uri originalUri, Uri? finalUri, HttpResponseMessage response)
+        {
+            if (response == null)
+                return false;
+
+            ContentDispositionHeaderValue? disposition = response.Content.Headers.ContentDisposition;
+            if (disposition != null)
+            {
+                if (string.Equals(disposition.DispositionType, "attachment", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                string? dispName = disposition.FileNameStar ?? disposition.FileName;
+                if (!string.IsNullOrWhiteSpace(dispName))
+                {
+                    string dispExt = Path.GetExtension(dispName.Trim().Trim('"'));
+                    if (!string.IsNullOrWhiteSpace(dispExt) &&
+                        !string.Equals(dispExt, ".html", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(dispExt, ".htm", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(dispExt, ".xhtml", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (HasHtmlExtension(originalUri))
+                return false;
+
+            string? mediaType = response.Content.Headers.ContentType?.MediaType;
+            bool isHtmlContentType =
+                string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(mediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+
+            if (isHtmlContentType)
+                return true;
+
+            if (finalUri != null &&
+                finalUri != originalUri &&
+                HasExplicitNonHtmlFileExtension(originalUri) &&
+                HasHtmlExtension(finalUri))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsRedirectStatusCode(HttpStatusCode statusCode)
+        {
+            return statusCode == HttpStatusCode.MovedPermanently ||
+                   statusCode == HttpStatusCode.Found ||
+                   statusCode == HttpStatusCode.SeeOther ||
+                   statusCode == HttpStatusCode.TemporaryRedirect ||
+                   statusCode == HttpStatusCode.PermanentRedirect;
+        }
+
+        private static async Task<(HttpResponseMessage Response, Uri FinalUri, List<Uri> ObservedHops)> SendFollowingRedirectsAsync(
+            HttpClient client,
+            HttpMethod initialMethod,
+            Uri startUri,
+            RangeHeaderValue? rangeHeader,
+            CancellationToken cancellationToken,
+            int maxRedirects = 10)
+        {
+            Uri currentUri = startUri;
+            HttpMethod currentMethod = initialMethod;
+            var observedHops = new List<Uri> { currentUri };
+
+            for (int hop = 0; hop <= maxRedirects; hop++)
+            {
+                using var request = new HttpRequestMessage(currentMethod, currentUri);
+                if (rangeHeader != null && currentMethod == HttpMethod.Get)
+                    request.Headers.Range = rangeHeader;
+
+                HttpResponseMessage response = await client.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken);
+
+                if (IsRedirectStatusCode(response.StatusCode) && response.Headers.Location != null && hop < maxRedirects)
+                {
+                    Uri nextUri = response.Headers.Location.IsAbsoluteUri
+                        ? response.Headers.Location
+                        : new Uri(currentUri, response.Headers.Location);
+
+                    if (!string.Equals(nextUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(nextUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (response, currentUri, observedHops);
+                    }
+
+                    if (response.StatusCode == HttpStatusCode.SeeOther && currentMethod != HttpMethod.Head)
+                        currentMethod = HttpMethod.Get;
+
+                    response.Dispose();
+                    currentUri = nextUri;
+                    observedHops.Add(currentUri);
+                    continue;
+                }
+
+                return (response, currentUri, observedHops);
+            }
+
+            throw new HttpRequestException($"Too many redirects while requesting '{startUri}'.");
+        }
+
+        private static bool HasHeader(IEnumerable<string> headers, string headerName)
+        {
+            foreach (string raw in headers)
+            {
+                if (TryParseHeader(raw, out string name, out _) &&
+                    string.Equals(name, headerName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static List<string> BuildHeaderVariant(
+            IEnumerable<string> baseHeaders,
+            string? referer,
+            bool fullNavigationHeaders)
+        {
+            var list = new List<string>(baseHeaders);
+
+            if (fullNavigationHeaders || !HasHeader(list, "User-Agent"))
+            {
+                list.Add($"User-Agent: {ModernChromeUserAgent}");
+            }
+
+            if (fullNavigationHeaders)
+            {
+                list.Add("Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8");
+                if (!HasHeader(list, "Accept-Language"))
+                    list.Add("Accept-Language: en-US,en;q=0.9");
+                if (!HasHeader(list, "Upgrade-Insecure-Requests"))
+                    list.Add("Upgrade-Insecure-Requests: 1");
+                if (!HasHeader(list, "Sec-Fetch-Dest"))
+                    list.Add("Sec-Fetch-Dest: document");
+                if (!HasHeader(list, "Sec-Fetch-Mode"))
+                    list.Add("Sec-Fetch-Mode: navigate");
+                if (!HasHeader(list, "Sec-Fetch-Site"))
+                    list.Add("Sec-Fetch-Site: same-origin");
+            }
+            else
+            {
+                if (!HasHeader(list, "Accept"))
+                    list.Add("Accept: */*");
+                if (!HasHeader(list, "Accept-Language"))
+                    list.Add("Accept-Language: en-US,en;q=0.9");
+            }
+
+            if (!string.IsNullOrWhiteSpace(referer))
+                list.Add($"Referer: {referer}");
+
+            CoreFactory.RemoveDuplicateHeaders(list);
+            return list;
+        }
+
+        private static IEnumerable<string> GetCandidateRefererOrigins(Uri uri, IReadOnlyList<Uri>? observedHops)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sourceUris = new List<Uri> { uri };
+
+            if (observedHops != null)
+            {
+                // Include intermediate redirect targets (excluding a final HTML error page hop).
+                int limit = Math.Max(0, observedHops.Count - 1);
+                for (int i = 0; i < limit; i++)
+                {
+                    sourceUris.Add(observedHops[i]);
+                }
+            }
+
+            foreach (Uri target in sourceUris)
+            {
+                if (!target.IsAbsoluteUri)
+                    continue;
+
+                string sameOrigin = $"{target.Scheme}://{target.Authority}/";
+                if (seen.Add(sameOrigin))
+                    yield return sameOrigin;
+
+                string host = target.Host;
+                if (!IPAddress.TryParse(host, out _) &&
+                    !host.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+                {
+                    int firstDot = host.IndexOf('.');
+                    if (firstDot > 0 && firstDot < host.Length - 1)
+                    {
+                        string parentDomain = host[(firstDot + 1)..];
+                        if (parentDomain.Contains('.'))
+                        {
+                            string wwwOrigin = $"{target.Scheme}://www.{parentDomain}/";
+                            if (seen.Add(wwwOrigin))
+                                yield return wwwOrigin;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static List<List<string>> BuildFallbackHeaderCandidates(
+            Uri uri,
+            IReadOnlyList<string> baseHeaders,
+            IReadOnlyList<Uri>? observedHops)
+        {
+            var candidates = new List<List<string>>();
+            string baselineSignature = string.Join("\n", baseHeaders);
+            var seenSignatures = new HashSet<string>(StringComparer.Ordinal) { baselineSignature };
+
+            void AddCandidate(List<string> candidate)
+            {
+                string sig = string.Join("\n", candidate);
+                if (seenSignatures.Add(sig))
+                    candidates.Add(candidate);
+            }
+
+            if (!HasHeader(baseHeaders, "Referer"))
+            {
+                string? primaryReferer = null;
+                int originCount = 0;
+                foreach (string refererOrigin in GetCandidateRefererOrigins(uri, observedHops))
+                {
+                    primaryReferer ??= refererOrigin;
+                    AddCandidate(BuildHeaderVariant(baseHeaders, refererOrigin, fullNavigationHeaders: false));
+                    if (++originCount >= 4)
+                        break;
+                }
+
+                AddCandidate(BuildHeaderVariant(baseHeaders, primaryReferer, fullNavigationHeaders: true));
+            }
+            else
+            {
+                AddCandidate(BuildHeaderVariant(baseHeaders, referer: null, fullNavigationHeaders: true));
+            }
+
+            return candidates;
+        }
+
+        private static async Task<(UrlProbeResult Result, List<Uri> ObservedHops)> ProbeWithHeadersAsync(
+            Uri uri,
+            ConfigViewModel configViewModel,
+            IReadOnlyList<string> headers,
+            CancellationToken cancellationToken)
+        {
             using SocketsHttpHandler handler = CreateHandler(ResolveEffectiveProxy(configViewModel), configViewModel.Connections, configViewModel);
-            using var infoClient = new HttpClient(handler, disposeHandler: true);
-            ApplyHeaders(infoClient.DefaultRequestHeaders, configuredHeaders);
+            handler.AllowAutoRedirect = false;
+
+            using var infoClient = new HttpClient(handler, disposeHandler: true)
+            {
+                Timeout = TimeSpan.FromSeconds(20)
+            };
+            ApplyHeaders(infoClient.DefaultRequestHeaders, headers);
 
             bool acceptRange = false;
             bool headSucceeded = false;
             long? resolvedLength = null;
-            Uri? finalUri = uri;
+            Uri finalUri = uri;
             string? suggestedFileName = null;
             string? resolvedETag = null;
             DateTimeOffset? resolvedLastModified = null;
+            HttpStatusCode? lastFailureStatus = null;
+            bool sawNetworkFailure = false;
+            var allObservedHops = new List<Uri>();
 
             static string? ExtractDispositionFileName(HttpResponseMessage resp)
             {
@@ -181,89 +469,179 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 
             try
             {
-                using var headRequest = new HttpRequestMessage(HttpMethod.Head, uri);
-                using HttpResponseMessage headResp = await infoClient.SendAsync(headRequest, HttpCompletionOption.ResponseHeadersRead);
-                if (headResp.IsSuccessStatusCode)
-                {
-                    headSucceeded = true;
-                    resolvedLength = headResp.Content.Headers.ContentLength;
-                    finalUri = headResp.RequestMessage?.RequestUri ?? uri;
-                    suggestedFileName ??= ExtractDispositionFileName(headResp);
-                    resolvedETag ??= headResp.Headers.ETag?.ToString();
-                    resolvedLastModified ??= headResp.Content.Headers.LastModified;
+                var (headResp, headFinalUri, headHops) = await SendFollowingRedirectsAsync(
+                    infoClient, HttpMethod.Head, uri, null, cancellationToken);
+                allObservedHops.AddRange(headHops);
 
-                    bool explicitlyDisabled = headResp.Headers.AcceptRanges.Any(v =>
-                        string.Equals(v, "none", StringComparison.OrdinalIgnoreCase));
-                    acceptRange = !explicitlyDisabled && headResp.Headers.AcceptRanges.Any(v =>
-                        string.Equals(v, "bytes", StringComparison.OrdinalIgnoreCase));
+                using (headResp)
+                {
+                    if (IsUnexpectedHtmlResponse(uri, headFinalUri, headResp))
+                    {
+                        return (new UrlProbeResult(
+                            null,
+                            UrlProbeFailureReason.UnexpectedHtmlErrorPage,
+                            headResp.StatusCode,
+                            "Server redirected to or returned an HTML error page instead of a file."),
+                            allObservedHops);
+                    }
+
+                    if (headResp.IsSuccessStatusCode)
+                    {
+                        headSucceeded = true;
+                        resolvedLength = headResp.Content.Headers.ContentLength;
+                        finalUri = headFinalUri;
+                        suggestedFileName ??= ExtractDispositionFileName(headResp);
+                        resolvedETag ??= headResp.Headers.ETag?.ToString();
+                        resolvedLastModified ??= headResp.Content.Headers.LastModified;
+
+                        bool explicitlyDisabled = headResp.Headers.AcceptRanges.Any(v =>
+                            string.Equals(v, "none", StringComparison.OrdinalIgnoreCase));
+                        acceptRange = !explicitlyDisabled && headResp.Headers.AcceptRanges.Any(v =>
+                            string.Equals(v, "bytes", StringComparison.OrdinalIgnoreCase));
+                    }
+                    else
+                    {
+                        lastFailureStatus = headResp.StatusCode;
+                    }
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (HttpRequestException)
             {
-                // Some servers reject HEAD requests; fall back to a ranged GET probe below.
+                sawNetworkFailure = true;
             }
             catch (TaskCanceledException)
             {
-                // Some servers drop or time out HEAD requests; fall back to a ranged GET probe below.
+                sawNetworkFailure = true;
             }
 
             if (!headSucceeded || !acceptRange || resolvedLength == null)
             {
-                using var rangeRequest = new HttpRequestMessage(HttpMethod.Get, uri);
-                rangeRequest.Headers.Range = new RangeHeaderValue(0, 99);
-                using HttpResponseMessage rangeResp = await infoClient.SendAsync(rangeRequest, HttpCompletionOption.ResponseHeadersRead);
+                try
+                {
+                    var (rangeResp, rangeFinalUri, rangeHops) = await SendFollowingRedirectsAsync(
+                        infoClient, HttpMethod.Get, uri, new RangeHeaderValue(0, 99), cancellationToken);
+                    allObservedHops.AddRange(rangeHops);
 
-                if (rangeResp.StatusCode == HttpStatusCode.PartialContent)
-                {
-                    ContentRangeHeaderValue? cr = rangeResp.Content.Headers.ContentRange;
-                    bool validRange = cr != null &&
-                                      string.Equals(cr.Unit, "bytes", StringComparison.OrdinalIgnoreCase) &&
-                                      cr.HasRange &&
-                                      cr.From == 0;
-                    if (validRange)
+                    using (rangeResp)
                     {
-                        acceptRange = true;
-                        headSucceeded = true;
-                        finalUri = rangeResp.RequestMessage?.RequestUri ?? finalUri;
-                        suggestedFileName ??= ExtractDispositionFileName(rangeResp);
-                        resolvedLength ??= cr!.Length;
-                        resolvedETag ??= rangeResp.Headers.ETag?.ToString();
-                        resolvedLastModified ??= rangeResp.Content.Headers.LastModified;
-                    }
-                    else
-                    {
-                        acceptRange = false;
-                        headSucceeded = true;
-                        finalUri = rangeResp.RequestMessage?.RequestUri ?? finalUri;
-                        suggestedFileName ??= ExtractDispositionFileName(rangeResp);
-                        resolvedETag ??= rangeResp.Headers.ETag?.ToString();
-                        resolvedLastModified ??= rangeResp.Content.Headers.LastModified;
+                        if (IsUnexpectedHtmlResponse(uri, rangeFinalUri, rangeResp))
+                        {
+                            return (new UrlProbeResult(
+                                null,
+                                UrlProbeFailureReason.UnexpectedHtmlErrorPage,
+                                rangeResp.StatusCode,
+                                "Server returned an HTML error page instead of a file."),
+                                allObservedHops);
+                        }
+
+                        if (rangeResp.StatusCode == HttpStatusCode.PartialContent)
+                        {
+                            ContentRangeHeaderValue? cr = rangeResp.Content.Headers.ContentRange;
+                            bool validRange = cr != null &&
+                                              string.Equals(cr.Unit, "bytes", StringComparison.OrdinalIgnoreCase) &&
+                                              cr.HasRange &&
+                                              cr.From == 0;
+                            if (validRange)
+                            {
+                                acceptRange = true;
+                                headSucceeded = true;
+                                finalUri = rangeFinalUri;
+                                suggestedFileName ??= ExtractDispositionFileName(rangeResp);
+                                resolvedLength ??= cr!.Length;
+                                resolvedETag ??= rangeResp.Headers.ETag?.ToString();
+                                resolvedLastModified ??= rangeResp.Content.Headers.LastModified;
+                            }
+                            else
+                            {
+                                acceptRange = false;
+                                headSucceeded = true;
+                                finalUri = rangeFinalUri;
+                                suggestedFileName ??= ExtractDispositionFileName(rangeResp);
+                                resolvedETag ??= rangeResp.Headers.ETag?.ToString();
+                                resolvedLastModified ??= rangeResp.Content.Headers.LastModified;
+                            }
+                        }
+                        else if (rangeResp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                        {
+                            var (plainResp, plainFinalUri, plainHops) = await SendFollowingRedirectsAsync(
+                                infoClient, HttpMethod.Get, uri, null, cancellationToken);
+                            allObservedHops.AddRange(plainHops);
+
+                            using (plainResp)
+                            {
+                                if (IsUnexpectedHtmlResponse(uri, plainFinalUri, plainResp))
+                                {
+                                    return (new UrlProbeResult(
+                                        null,
+                                        UrlProbeFailureReason.UnexpectedHtmlErrorPage,
+                                        plainResp.StatusCode,
+                                        "Server returned an HTML error page instead of a file."),
+                                        allObservedHops);
+                                }
+
+                                if (plainResp.IsSuccessStatusCode)
+                                {
+                                    acceptRange = false;
+                                    headSucceeded = true;
+                                    finalUri = plainFinalUri;
+                                    suggestedFileName ??= ExtractDispositionFileName(plainResp);
+                                    resolvedLength ??= plainResp.Content.Headers.ContentLength;
+                                    resolvedETag ??= plainResp.Headers.ETag?.ToString();
+                                    resolvedLastModified ??= plainResp.Content.Headers.LastModified;
+                                }
+                                else
+                                {
+                                    lastFailureStatus = plainResp.StatusCode;
+                                }
+                            }
+                        }
+                        else if (rangeResp.IsSuccessStatusCode)
+                        {
+                            acceptRange = false;
+                            headSucceeded = true;
+                            finalUri = rangeFinalUri;
+                            suggestedFileName ??= ExtractDispositionFileName(rangeResp);
+                            resolvedLength ??= rangeResp.Content.Headers.ContentLength;
+                            resolvedETag ??= rangeResp.Headers.ETag?.ToString();
+                            resolvedLastModified ??= rangeResp.Content.Headers.LastModified;
+                        }
+                        else
+                        {
+                            lastFailureStatus = rangeResp.StatusCode;
+                        }
                     }
                 }
-                else if (rangeResp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    using var plainRequest = new HttpRequestMessage(HttpMethod.Get, uri);
-                    using HttpResponseMessage plainResp = await infoClient.SendAsync(plainRequest, HttpCompletionOption.ResponseHeadersRead);
-                    if (plainResp.IsSuccessStatusCode)
+                    throw;
+                }
+                catch (HttpRequestException ex)
+                {
+                    if (!headSucceeded)
                     {
-                        acceptRange = false;
-                        headSucceeded = true;
-                        finalUri = plainResp.RequestMessage?.RequestUri ?? finalUri;
-                        suggestedFileName ??= ExtractDispositionFileName(plainResp);
-                        resolvedLength ??= plainResp.Content.Headers.ContentLength;
-                        resolvedETag ??= plainResp.Headers.ETag?.ToString();
-                        resolvedLastModified ??= plainResp.Content.Headers.LastModified;
+                        return (new UrlProbeResult(
+                            null,
+                            UrlProbeFailureReason.NetworkOrTimeout,
+                            lastFailureStatus,
+                            ex.Message),
+                            allObservedHops);
                     }
                 }
-                else if (rangeResp.IsSuccessStatusCode)
+                catch (TaskCanceledException ex)
                 {
-                    acceptRange = false;
-                    headSucceeded = true;
-                    finalUri = rangeResp.RequestMessage?.RequestUri ?? finalUri;
-                    suggestedFileName ??= ExtractDispositionFileName(rangeResp);
-                    resolvedLength ??= rangeResp.Content.Headers.ContentLength;
-                    resolvedETag ??= rangeResp.Headers.ETag?.ToString();
-                    resolvedLastModified ??= rangeResp.Content.Headers.LastModified;
+                    if (!headSucceeded)
+                    {
+                        return (new UrlProbeResult(
+                            null,
+                            UrlProbeFailureReason.NetworkOrTimeout,
+                            lastFailureStatus,
+                            ex.Message),
+                            allObservedHops);
+                    }
                 }
             }
 
@@ -278,10 +656,87 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 };
                 if (!string.IsNullOrWhiteSpace(suggestedFileName))
                     info.FileName = suggestedFileName;
-                return info;
+                return (new UrlProbeResult(info), allObservedHops);
             }
 
-            return null;
+            if (lastFailureStatus.HasValue)
+            {
+                UrlProbeFailureReason reason = (lastFailureStatus == HttpStatusCode.Unauthorized ||
+                                                lastFailureStatus == HttpStatusCode.Forbidden)
+                    ? UrlProbeFailureReason.AccessDenied
+                    : UrlProbeFailureReason.NotFoundOrHttpError;
+                return (new UrlProbeResult(
+                    null,
+                    reason,
+                    lastFailureStatus,
+                    $"Site returned HTTP {(int)lastFailureStatus} ({lastFailureStatus})."),
+                    allObservedHops);
+            }
+
+            return (new UrlProbeResult(
+                null,
+                sawNetworkFailure ? UrlProbeFailureReason.NetworkOrTimeout : UrlProbeFailureReason.NotFoundOrHttpError,
+                null,
+                "Failed to retrieve file metadata from server."),
+                allObservedHops);
+        }
+
+        public static async Task<UrlProbeResult> ProbeUrlAsync(
+            Uri uri,
+            ConfigViewModel? configViewModel,
+            CancellationToken cancellationToken = default)
+        {
+            if (uri == null)
+                throw new ArgumentNullException(nameof(uri), "uri was null");
+
+            configViewModel ??= new ConfigViewModel();
+
+            List<string> baseHeaders = (configViewModel.Headers ?? string.Empty)
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+
+            CoreFactory.RemoveDuplicateHeaders(baseHeaders);
+            if (baseHeaders.Count == 0)
+                baseHeaders = new List<string>(CoreFactory.NecessaryHeaders);
+
+            var (primaryResult, observedHops) = await ProbeWithHeadersAsync(
+                uri, configViewModel, baseHeaders, cancellationToken);
+
+            if (primaryResult.Info != null)
+                return primaryResult;
+
+            // Only attempt browser/Referer header fallbacks when the server actually responded
+            // with an unexpected HTML/error page or denied/rejected the HTTP request.
+            bool shouldTryBrowserFallback =
+                primaryResult.FailureReason == UrlProbeFailureReason.UnexpectedHtmlErrorPage ||
+                primaryResult.FailureReason == UrlProbeFailureReason.AccessDenied ||
+                (primaryResult.StatusCode.HasValue && (int)primaryResult.StatusCode.Value >= 400);
+
+            if (!shouldTryBrowserFallback)
+                return primaryResult;
+
+            List<List<string>> fallbackCandidates = BuildFallbackHeaderCandidates(uri, baseHeaders, observedHops);
+            foreach (List<string> candidateHeaders in fallbackCandidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var (fallbackResult, _) = await ProbeWithHeadersAsync(
+                    uri, configViewModel, candidateHeaders, cancellationToken);
+
+                if (fallbackResult.Info != null)
+                {
+                    fallbackResult.Info.ResolvedHeaders = string.Join("\n", candidateHeaders);
+                    return fallbackResult;
+                }
+            }
+
+            return primaryResult;
+        }
+
+        public static async Task<DownloadUriInfo?> GetUrlInfo(Uri uri, ConfigViewModel? configViewModel)
+        {
+            UrlProbeResult result = await ProbeUrlAsync(uri, configViewModel);
+            return result.Info;
         }
 
         public HttpDownloadCore(ConfigViewModel? viewModel)
@@ -300,14 +755,17 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 
             workingHeaders = new List<string>(effectiveHeaders);
 
-            if (httpClient != null && corePrepared)
+            lock (clientLock)
             {
-                ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders);
-            }
+                if (httpClient != null && corePrepared)
+                {
+                    ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders);
+                }
 
-            foreach (var entry in slotClients.Values)
-            {
-                ApplyHeaders(entry.Client.DefaultRequestHeaders, workingHeaders);
+                foreach (var entry in slotClients.Values)
+                {
+                    ApplyHeaders(entry.Client.DefaultRequestHeaders, workingHeaders);
+                }
             }
         }
 
@@ -458,6 +916,19 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     $"Site did not return HTTP 200/206 (returned {(int)responseMessage.StatusCode})",
                     SectionDownloadFailureKind.HttpStatus,
                     responseMessage.StatusCode);
+            }
+
+            Uri targetUri = GetTargetUri();
+            Uri? finalUri = responseMessage.RequestMessage?.RequestUri;
+            if (IsUnexpectedHtmlResponse(targetUri, finalUri, responseMessage))
+            {
+                return new SectionDownloadResult(
+                    SectionDownloadStatus.Error,
+                    0,
+                    "Server returned an HTML/error page instead of the requested file.",
+                    SectionDownloadFailureKind.HttpStatus,
+                    responseMessage.StatusCode,
+                    IsUnexpectedHtmlPage: true);
             }
 
             DownloadViewModel? model = ConfigViewModel?.model;
@@ -836,6 +1307,9 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     throw new HttpRequestException($"Site did not return HTTP 200/206 (returned {(int)responseMessage.StatusCode})");
                 }
 
+                if (IsUnexpectedHtmlResponse(targetUri, responseMessage.RequestMessage?.RequestUri, responseMessage))
+                    throw new HttpRequestException("Server returned an HTML/error page instead of the requested file.");
+
                 if (requestingRange && responseMessage.StatusCode != HttpStatusCode.PartialContent)
                 {
                     throw new InvalidOperationException("Server ignored the Range header and did not return 206 Partial Content; cannot safely resume.");
@@ -915,7 +1389,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 if (IsWorking && !token.IsCancellationRequested)
                 {
                     IsWorking = false;
-                    OnDataReceived?.Invoke(this, new DataReceivedEventArgs(true));
+                    try { OnDataReceived?.Invoke(this, new DataReceivedEventArgs(true)); } catch { }
                 }
             }
             finally
@@ -945,6 +1419,9 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
             using HttpResponseMessage resp = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, CancellationToken.None);
             if (!resp.IsSuccessStatusCode)
                 throw new HttpRequestException($"Site returned HTTP {(int)resp.StatusCode} ({resp.StatusCode})");
+
+            if (IsUnexpectedHtmlResponse(targetUri, resp.RequestMessage?.RequestUri, resp))
+                throw new HttpRequestException("Server returned an HTML/error page instead of the requested file.");
 
             if (offset > 0 && resp.StatusCode != HttpStatusCode.PartialContent)
                 throw new InvalidOperationException("Server ignored the Range header and did not return 206 Partial Content.");
