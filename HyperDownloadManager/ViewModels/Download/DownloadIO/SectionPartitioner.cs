@@ -86,7 +86,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 return result;
             }
 
-            int existingIncompleteCount = existingSections?.Count(s => !s.IsCompleted) ?? 0;
+            int existingIncompleteCount = existingSections?.Count(s => !s.IsCompleted && s.DownloadedBytes > 0) ?? 0;
             if (existingIncompleteCount > 0 && targetConnections < existingIncompleteCount)
             {
                 throw new InvalidOperationException(

@@ -300,14 +300,17 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 
             workingHeaders = new List<string>(effectiveHeaders);
 
-            if (httpClient != null && corePrepared)
+            lock (clientLock)
             {
-                ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders);
-            }
+                if (httpClient != null && corePrepared)
+                {
+                    ApplyHeaders(httpClient.DefaultRequestHeaders, workingHeaders);
+                }
 
-            foreach (var entry in slotClients.Values)
-            {
-                ApplyHeaders(entry.Client.DefaultRequestHeaders, workingHeaders);
+                foreach (var entry in slotClients.Values)
+                {
+                    ApplyHeaders(entry.Client.DefaultRequestHeaders, workingHeaders);
+                }
             }
         }
 
@@ -915,7 +918,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 if (IsWorking && !token.IsCancellationRequested)
                 {
                     IsWorking = false;
-                    OnDataReceived?.Invoke(this, new DataReceivedEventArgs(true));
+                    try { OnDataReceived?.Invoke(this, new DataReceivedEventArgs(true)); } catch { }
                 }
             }
             finally

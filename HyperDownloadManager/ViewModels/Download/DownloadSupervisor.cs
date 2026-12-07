@@ -57,6 +57,7 @@ namespace HyperDownloadManager.ViewModels.Download
         private volatile bool stopRequested = false;
         private int stallRestartInProgress = 0;
         private int speedEvalInProgress = 0;
+        private int pingRefreshInProgress = 0;
         private DownloadSessionContext? activeSession;
 
         private int sectionRecycleCount = 0;
@@ -89,8 +90,7 @@ namespace HyperDownloadManager.ViewModels.Download
             EnableTailSplittingOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.EnableTailSplitting ?? true;
         private long EffectiveMinTailSplitBytes =>
             Math.Max(65536L, MinTailSplitBytesOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.MinTailSplitBytes ?? (256L * 1024L));
-        private bool IsAdaptiveConnectionsEnabled =>
-            EnableAdaptiveConnectionsOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.EnableAdaptiveConnections ?? true;
+        private bool IsAdaptiveConnectionsEnabled => false;
 
         private sealed class ActiveWorkerState
         {
@@ -102,6 +102,7 @@ namespace HyperDownloadManager.ViewModels.Download
             public long StartedTick;
             public long LastRecycleTick;
             public int LowSpeedStreak;
+            public int HealthyStreak;
             public int RecycleCount;
             public volatile bool RecycleRequested;
             public CancellationTokenSource? CurrentAttemptCts;
@@ -125,8 +126,7 @@ namespace HyperDownloadManager.ViewModels.Download
             public int NextSlotId;
             public int NextSectionIndex;
             public int CurrentParallelLimit;
-            public int AggregateLowSpeedStreak;
-            public long LastScaleUpTick;
+            public long LastAbsoluteRecycleTick;
         }
 
         private long totalBytesCounter = 0;
@@ -167,7 +167,14 @@ namespace HyperDownloadManager.ViewModels.Download
         #region EventHandlers
         private async void ConfigViewModel_ConfigUpdated(object? sender, List<object> e)
         {
-            await HandleConfigChangeAsync();
+            try
+            {
+                await HandleConfigChangeAsync();
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"Failed to apply download config change: {ex.Message}", true);
+            }
         }
 
         public async Task HandleConfigChangeAsync()
@@ -248,7 +255,14 @@ namespace HyperDownloadManager.ViewModels.Download
 
         public async void Start(bool IgnoreCondition = false)
         {
-            await StartAsync(IgnoreCondition);
+            try
+            {
+                await StartAsync(IgnoreCondition);
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"Failed to start download: {ex.Message}", true);
+            }
         }
 
         public async Task StartAsync(bool ignoreCondition = false)
@@ -308,6 +322,7 @@ namespace HyperDownloadManager.ViewModels.Download
             {
                 if (this.isWorking ||
                     this.model.IsCompleted ||
+                    this.model.CurrentState == DownloadState.MergingSections ||
                     stopRequested ||
                     Interlocked.Read(ref sessionGeneration) != startGen)
                 {
@@ -372,6 +387,8 @@ namespace HyperDownloadManager.ViewModels.Download
                     SectionPartitioner.CoversRangeCompletely(snapshot, this.model.FileSize.OriginData) &&
                     snapshot.All(s => s.IsCompleted))
                 {
+                    this.isWorking = true;
+                    DownloadManager.SetState(this.model, DownloadState.MergingSections);
                     activeWorkersTask = Task.Run(() => FinalizeAndMergeAsync());
                     return;
                 }
@@ -874,15 +891,15 @@ namespace HyperDownloadManager.ViewModels.Download
             if (this.model == null)
                 return;
 
-            StopTimers();
-            this.model.CurrentSpeed = new UnitValue(0);
-            this.model.RemainingTime = TimeSpan.Zero;
-            this.isWorking = true;
-            DownloadManager.SetState(this.model, DownloadState.MergingSections);
-            this.model.NotifySectionsChanged();
-
             try
             {
+                StopTimers();
+                this.model.CurrentSpeed = new UnitValue(0);
+                this.model.RemainingTime = TimeSpan.Zero;
+                this.isWorking = true;
+                DownloadManager.SetState(this.model, DownloadState.MergingSections);
+                this.model.NotifySectionsChanged();
+
                 await Task.Run(() => IOCore.MergeSectionsAsync());
 
                 this.model.ClearSections();
@@ -914,7 +931,14 @@ namespace HyperDownloadManager.ViewModels.Download
 
         public async void Stop()
         {
-            await StopAsync();
+            try
+            {
+                await StopAsync();
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"Failed to stop download: {ex.Message}", true);
+            }
         }
 
         public async Task StopAsync()
@@ -1047,14 +1071,21 @@ namespace HyperDownloadManager.ViewModels.Download
 
         private async void Shutdown()
         {
-            if (DownloadManager.GetRunningsCount() == 0)
+            try
             {
-                await DialogManager.ShowMessageBox("Your computer will shutdown in 1 Minutes.", MessageLevel.Warning, ButtonOrder.OK, true);
-                Process.Start("shutdown", "/s /t 60");
+                if (DownloadManager.GetRunningsCount() == 0)
+                {
+                    await DialogManager.ShowMessageBox("Your computer will shutdown in 1 Minutes.", MessageLevel.Warning, ButtonOrder.OK, true);
+                    Process.Start("shutdown", "/s /t 60");
+                }
+                else
+                {
+                    LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Cannot shutdown: Running Downloads.");
+                }
             }
-            else
+            catch (Exception ex)
             {
-                LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Cannot shutdown: Running Downloads.");
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"Shutdown failed: {ex.Message}", true);
             }
         }
         #endregion
@@ -1086,8 +1117,14 @@ namespace HyperDownloadManager.ViewModels.Download
 
         private void RefreshServerPing()
         {
+            if (Interlocked.CompareExchange(ref pingRefreshInProgress, 1, 0) != 0)
+                return;
+
             try
             {
+                if (!this.isWorking || stopRequested)
+                    return;
+
                 string host = this.model.ServerName;
                 int port = 443;
                 if (Uri.TryCreate(this.model.CurrentUrl, UriKind.Absolute, out Uri? parsed))
@@ -1099,11 +1136,15 @@ namespace HyperDownloadManager.ViewModels.Download
                 if (!string.IsNullOrWhiteSpace(host))
                 {
                     long measured = NetworkUtility.GetServerPing(host, port);
-                    if (measured >= 0)
+                    if (measured >= 0 && this.isWorking && !stopRequested)
                         this.model.Ping = measured;
                 }
             }
             catch { }
+            finally
+            {
+                Interlocked.Exchange(ref pingRefreshInProgress, 0);
+            }
         }
 
         private void UnitMax_Elapsed(object? sender, ElapsedEventArgs e)
@@ -1215,7 +1256,6 @@ namespace HyperDownloadManager.ViewModels.Download
                 {
                     foreach (ActiveWorkerState w in workers)
                         w.LowSpeedStreak = 0;
-                    session.AggregateLowSpeedStreak = 0;
                     return;
                 }
 
@@ -1256,6 +1296,9 @@ namespace HyperDownloadManager.ViewModels.Download
                 double avgSiblingSpeed = (double)pastGraceSpeedSum / pastGraceCount;
                 bool lowSpeedRecoveryEnabled = IsLowSpeedRecoveryEnabled && this.model.ResumeSupport;
 
+                ActiveWorkerState? slowestAbsoluteCandidate = null;
+                long slowestAbsoluteDelta = long.MaxValue;
+
                 foreach (var item in workerDeltas)
                 {
                     if (!item.PastGrace)
@@ -1271,6 +1314,7 @@ namespace HyperDownloadManager.ViewModels.Download
 
                     if (belowAbsolute || belowRelative)
                     {
+                        state.HealthyStreak = 0;
                         state.LowSpeedStreak++;
                         if (lowSpeedRecoveryEnabled &&
                             state.LowSpeedStreak >= checkSeconds &&
@@ -1280,15 +1324,16 @@ namespace HyperDownloadManager.ViewModels.Download
                             long backoffMs = 3000L << Math.Min(3, state.RecycleCount);
                             if (state.LastRecycleTick == 0 || (now - state.LastRecycleTick) >= backoffMs)
                             {
-                                state.RecycleCount++;
-                                state.LowSpeedStreak = 0;
-                                state.LastRecycleTick = now;
-                                state.RecycleRequested = true;
-                                Interlocked.Increment(ref sectionRecycleCount);
-
-                                lock (state.AttemptLock)
+                                // Recycle stalled (delta == 0), single-connection, or lagging-sibling connections immediately.
+                                // When 2+ connections are sharing a limited link, stagger pure belowAbsolute recycles (1 at a time).
+                                if (pastGraceCount == 1 || delta == 0 || belowRelative)
                                 {
-                                    try { state.CurrentAttemptCts?.Cancel(); } catch (ObjectDisposedException) { }
+                                    TriggerWorkerRecycle(state, now);
+                                }
+                                else if (delta < slowestAbsoluteDelta)
+                                {
+                                    slowestAbsoluteDelta = delta;
+                                    slowestAbsoluteCandidate = state;
                                 }
                             }
                         }
@@ -1296,71 +1341,42 @@ namespace HyperDownloadManager.ViewModels.Download
                     else
                     {
                         state.LowSpeedStreak = 0;
+                        state.HealthyStreak++;
+                        if (state.HealthyStreak >= checkSeconds && state.RecycleCount > 0)
+                        {
+                            state.RecycleCount = 0;
+                        }
                     }
                 }
 
-                if (IsAdaptiveConnectionsEnabled &&
-                    this.model.ResumeSupport &&
-                    session.TotalFileSize > 0 &&
-                    userCapBytesPerSec == 0 &&
-                    absThreshold > 0 &&
-                    session.CurrentParallelLimit < ConfigViewModel.MaxConnectionsLimit)
+                if (slowestAbsoluteCandidate != null)
                 {
-                    long aggregateTarget = absThreshold * Math.Max(1, pastGraceCount);
-                    if (aggregateBytesDelta < aggregateTarget)
+                    long staggerCooldownMs = Math.Max(3000L, checkSeconds * 1000L);
+                    if (session.LastAbsoluteRecycleTick == 0 || (now - session.LastAbsoluteRecycleTick) >= staggerCooldownMs)
                     {
-                        session.AggregateLowSpeedStreak++;
-                        if (session.AggregateLowSpeedStreak >= checkSeconds &&
-                            (session.LastScaleUpTick == 0 || (now - session.LastScaleUpTick) >= 6000))
-                        {
-                            long totalRemainingUnreserved = 0;
-                            long minSplit = EffectiveMinTailSplitBytes;
-                            lock (this.model.SectionsLock)
-                            {
-                                foreach (DownloadSection s in this.model.Sections)
-                                {
-                                    if (!s.IsCompleted && s.EndOffset >= s.StartOffset)
-                                        totalRemainingUnreserved += s.GetUnreservedRemainingBytes();
-                                }
-                            }
-
-                            if (totalRemainingUnreserved >= minSplit * 2)
-                            {
-                                int step = Math.Min(4, (int)ConfigViewModel.MaxConnectionsLimit - session.CurrentParallelLimit);
-                                if (step > 0 && TrySpawnWorkers(session, step))
-                                {
-                                    session.CurrentParallelLimit += step;
-                                    session.AggregateLowSpeedStreak = 0;
-                                    session.LastScaleUpTick = now;
-
-                                    lock (this.model.SectionsLock)
-                                    {
-                                        this.model.PartitionedConnections = session.CurrentParallelLimit;
-                                    }
-
-                                    if (this.model.ConfigViewModel != null)
-                                    {
-                                        this.model.ConfigViewModel.Connections = (uint)session.CurrentParallelLimit;
-                                    }
-
-                                    Interlocked.Increment(ref adaptiveScaleUpCount);
-                                    LogManager.Log(
-                                        MessageLevel.Info,
-                                        LogSection.Download,
-                                        $"Adaptively scaled connections to {session.CurrentParallelLimit} for '{this.model.DownloadName}'.");
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        session.AggregateLowSpeedStreak = 0;
+                        session.LastAbsoluteRecycleTick = now;
+                        TriggerWorkerRecycle(slowestAbsoluteCandidate, now);
                     }
                 }
             }
             finally
             {
                 Interlocked.Exchange(ref speedEvalInProgress, 0);
+            }
+        }
+
+        private void TriggerWorkerRecycle(ActiveWorkerState state, long now)
+        {
+            state.RecycleCount++;
+            state.LowSpeedStreak = 0;
+            state.HealthyStreak = 0;
+            state.LastRecycleTick = now;
+            state.RecycleRequested = true;
+            Interlocked.Increment(ref sectionRecycleCount);
+
+            lock (state.AttemptLock)
+            {
+                try { state.CurrentAttemptCts?.Cancel(); } catch (ObjectDisposedException) { }
             }
         }
         private async Task RestartStalledDownloadAsync(long expectedGen)
@@ -1392,16 +1408,20 @@ namespace HyperDownloadManager.ViewModels.Download
         #region Notifications
         public async void AlertUser(string message, MessageLevel level, bool notify = false, bool log = true)
         {
-            string Message = $"{level}, Download name: {this.model.DownloadName}, {message}";
-            if (level == MessageLevel.Error)
+            try
             {
-                this.model.IsErrorOccurred = true;
-                this.model.ErrorMessage = message;
+                string Message = $"{level}, Download name: {this.model.DownloadName}, {message}";
+                if (level == MessageLevel.Error)
+                {
+                    this.model.IsErrorOccurred = true;
+                    this.model.ErrorMessage = message;
+                }
+                if (notify)
+                    await DialogManager.ShowMessageBox(Message, level, ButtonOrder.OK);
+                if (log)
+                    LogManager.Log(level, LogSection.Download, message, true);
             }
-            if (notify)
-                await DialogManager.ShowMessageBox(Message, level, ButtonOrder.OK);
-            if (log)
-                LogManager.Log(level, LogSection.Download, message, true);
+            catch { }
         }
 
         public async Task<bool> PromptUser(string message)
