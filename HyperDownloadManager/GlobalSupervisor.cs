@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using HyperDownloadManager.Dialogs;
@@ -37,14 +37,13 @@ namespace HyperDownloadManager
         public static GeneralSettingsViewModel GeneralSettingsViewModel { get { return SettingSupervisor.GeneralSettings; } }
         public static NetworkSettingsViewModel NetworkSettingsViewModel { get { return SettingSupervisor.NetworkSetting; } }
         public static ThemeSettingsViewModel ThemeSettingsViewModel { get { return SettingSupervisor.ThemeSetting; } }
-        public static GeneralSettingsView GeneralSettingPage { get; set; } = new GeneralSettingsView(GeneralSettingsViewModel);
-        public static NetworkSettingsView NetworkSettingPage { get; set; } = new NetworkSettingsView(NetworkSettingsViewModel);
-        public static ThemeSettingsView ThemeSettingsPage { get; set; } = new ThemeSettingsView(ThemeSettingsViewModel);
+        public static GeneralSettingsView? GeneralSettingPage { get; set; }
+        public static NetworkSettingsView? NetworkSettingPage { get; set; }
+        public static ThemeSettingsView? ThemeSettingsPage { get; set; }
 
-        private static Random Random = new Random();
         public static int GetRandom(int max, int min = 0)
         {
-            return Random.Next(min, max);
+            return Random.Shared.Next(min, max);
         }
         public static void InitializeApplicationContent()
         {

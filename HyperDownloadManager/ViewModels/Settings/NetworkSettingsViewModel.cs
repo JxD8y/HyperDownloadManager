@@ -16,6 +16,14 @@ namespace HyperDownloadManager.ViewModels.Settings
         private bool ensure200, autoResume;
         private string headers = "";
         private uint bufferSize, connections, speedLimit;
+        private bool forceSeparateTcpConnections = true;
+        private bool enableLowSpeedRecovery = true;
+        private long lowSpeedThresholdBytesPerSec = 32 * 1024;
+        private int lowSpeedCheckSeconds = 5;
+        private int lowSpeedGraceMs = 4000;
+        private bool enableTailSplitting = true;
+        private long minTailSplitBytes = 256 * 1024;
+        private bool enableAdaptiveConnections = true;
         public NetworkSettingsViewModel()
         {
             this.BufferSize = 65536;
@@ -43,6 +51,14 @@ namespace HyperDownloadManager.ViewModels.Settings
         }
         public bool CustomProxy { get { return ProxyViewModel.ContainsProxy(); } }
         public uint MaxBytePreSecond { get { return speedLimit; } set { speedLimit = value; OnPropertyChanged(); } }
+        public bool ForceSeparateTcpConnections { get => forceSeparateTcpConnections; set { forceSeparateTcpConnections = value; OnPropertyChanged(); } }
+        public bool EnableLowSpeedRecovery { get => enableLowSpeedRecovery; set { enableLowSpeedRecovery = value; OnPropertyChanged(); } }
+        public long LowSpeedThresholdBytesPerSec { get => lowSpeedThresholdBytesPerSec; set { lowSpeedThresholdBytesPerSec = Math.Max(0, value); OnPropertyChanged(); } }
+        public int LowSpeedCheckSeconds { get => lowSpeedCheckSeconds; set { lowSpeedCheckSeconds = Math.Max(1, value); OnPropertyChanged(); } }
+        public int LowSpeedGraceMs { get => lowSpeedGraceMs; set { lowSpeedGraceMs = Math.Max(0, value); OnPropertyChanged(); } }
+        public bool EnableTailSplitting { get => enableTailSplitting; set { enableTailSplitting = value; OnPropertyChanged(); } }
+        public long MinTailSplitBytes { get => minTailSplitBytes; set { minTailSplitBytes = Math.Max(65536, value); OnPropertyChanged(); } }
+        public bool EnableAdaptiveConnections { get => enableAdaptiveConnections; set { enableAdaptiveConnections = value; OnPropertyChanged(); } }
         [BsonId]
         public BsonValue? Id { get; set; }
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -12,6 +12,7 @@ namespace HyperDownloadManager.Dialogs
     {
         public static List<DialogViewModel> Dialogs = new List<DialogViewModel>();
         public static DialogViewModel? CurrentDialog { get; set; } = null;
+        public static Func<string, MessageLevel, ButtonOrder, MessageBoxStatus?>? HeadlessHandler { get; set; }
         public async static void ShowDialog(string title, Page dialogContent, DialogMode dialogMode = DialogMode.InApp)
         {
             DialogViewModel dialogViewModel = new DialogViewModel(dialogContent, dialogMode);
@@ -34,6 +35,9 @@ namespace HyperDownloadManager.Dialogs
         }
         public async static Task<MessageBoxStatus?> ShowMessageBox(string message, MessageLevel level, ButtonOrder buttonOrder, bool NewWindow = false)
         {
+            if (HeadlessHandler != null)
+                return HeadlessHandler(message, level, buttonOrder);
+
             DialogViewModel dialog = new DialogViewModel();
             MessageBoxDialogView box;
             if (GlobalSupervisor.MainWindow != null)

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -29,6 +29,10 @@
     <PackageReference Include="System.Reactive" Version="6.0.1" />
   </ItemGroup>
 
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HyperDownloadManager.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Icon\Icon.ico" />

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -19,6 +19,7 @@ namespace HyperDownloadManager.Log
         private static int logentry_count = 0;
 
         public static FileStream? CurrentLogStream = null;
+        private static readonly object LogLock = new object();
 
         public delegate void Update(LogViewModel lvm);
         public static event Update? OnLogAdd = null;
@@ -80,15 +81,33 @@ namespace HyperDownloadManager.Log
 
         private static bool Serialize()
         {
-        jmp:
-            if (CurrentLogStream.Length < MAXSIZE)
+            try
             {
-                CurrentLogStream.Position = 0;
+                lock (LogLock)
+                {
+                    if (CurrentLogStream == null && !CreateNewLogEntry())
+                        return false;
 
-                xsz.Serialize(CurrentLogStream, Logs);
-                return true;
+                    if (CurrentLogStream == null)
+                        return false;
+
+                    if (CurrentLogStream.Length >= MAXSIZE)
+                    {
+                        if (!CreateNewLogEntry() || CurrentLogStream == null)
+                            return false;
+                        Logs = new List<LogViewModel>();
+                    }
+
+                    CurrentLogStream.Position = 0;
+                    xsz.Serialize(CurrentLogStream, Logs.ToList());
+                    CurrentLogStream.Flush();
+                    return true;
+                }
             }
-            else { if (CreateNewLogEntry()) { Logs = new List<LogViewModel>(); goto jmp; } else { return false; } }
+            catch
+            {
+                return false;
+            }
         }
         private static void CheckExistLogs_UpdateLogEntrycount(string logs)
         {
@@ -113,14 +132,16 @@ namespace HyperDownloadManager.Log
             log.logLevel = lv;
             log.logsection = lc;
             log.AccureTime = DateTime.Now;
-            Logs.Add(log);
+            lock (LogLock)
+            {
+                Logs.Add(log);
+            }
             if (OnLogAdd != null) { OnLogAdd(log); }
             if (!silent && lv == MessageLevel.Error)
             {
                 _showMessage(log);
             }
-            if (Serialize()) { return true; }
-            else { return false; }
+            return Serialize();
         }
         private static async void _showMessage(LogViewModel log)
         {

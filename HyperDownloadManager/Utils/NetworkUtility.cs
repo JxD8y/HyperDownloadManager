@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -26,37 +27,63 @@ namespace HyperDownloadManager.Utils
         public static event EventHandler<bool>? OnNetworkConnectivityChanged;
 
         #region Info
-        static bool lastStateNetwork = false;
+        static bool lastStateNetwork = true;
         public async static void StartNetworkConnectivityObservation()
         {
             if (GlobalSupervisor.GeneralSettingsViewModel.NotifyOnState)
             {
                 if (!Observing)
                 {
+                    Observing = true;
                     ConnectionCheckerCancellationToken = new CancellationTokenSource();
                     await Task.Run(async () =>
                     {
+                        int consecutiveFailures = 0;
                         while (!ConnectionCheckerCancellationToken.IsCancellationRequested)
                         {
-                            bool connection = true;
-                            try
+                            bool probeOk = ProbeInternetConnectivity();
+                            if (probeOk)
                             {
-                                Ping _png = new Ping();
-                                PingReply rp = _png.Send(DefaultPingHost2, 1000);
-                                connection = rp.RoundtripTime > 0;
+                                consecutiveFailures = 0;
+                                if (OnNetworkConnectivityChanged != null && !lastStateNetwork)
+                                {
+                                    lastStateNetwork = true;
+                                    OnNetworkConnectivityChanged(null, true);
+                                }
                             }
-                            catch { connection = false; }
-                            if (OnNetworkConnectivityChanged != null && lastStateNetwork != connection)
+                            else
                             {
-                                OnNetworkConnectivityChanged(null, connection);
-                                lastStateNetwork = connection;
+                                consecutiveFailures++;
+                                if (consecutiveFailures >= 2 && OnNetworkConnectivityChanged != null && lastStateNetwork)
+                                {
+                                    lastStateNetwork = false;
+                                    OnNetworkConnectivityChanged(null, false);
+                                }
                             }
                             await Task.Delay(3000);
                         }
                     });
-                    Observing = true;
                 }
             }
+        }
+
+        private static bool ProbeInternetConnectivity()
+        {
+            if (!NetworkInterface.GetIsNetworkAvailable())
+                return false;
+
+            try
+            {
+                using var ping = new Ping();
+                PingReply rp = ping.Send(DefaultPingHost2, 1500);
+                if (rp.Status == IPStatus.Success)
+                    return true;
+            }
+            catch { }
+
+            // Fallback to TCP connect in case ICMP is blocked on the network.
+            return MeasureTcpConnectMs(DefaultPingHost2, 443, 1500) >= 0 ||
+                   MeasureTcpConnectMs("1.1.1.1", 443, 1500) >= 0;
         }
         public static void StopNetworkConnectivityObservation()
         {
@@ -94,19 +121,52 @@ namespace HyperDownloadManager.Utils
             }
             return false;
         }
-        public static long GetServerPing(string server)
+        public static long GetServerPing(string server, int port = 443)
+        {
+            if (string.IsNullOrWhiteSpace(server))
+                return -1;
+
+            try
+            {
+                using var ping = new Ping();
+                PingReply rp = ping.Send(server, 1000);
+                if (rp.Status == IPStatus.Success)
+                    return Math.Max(1, rp.RoundtripTime);
+            }
+            catch
+            {
+                // Fall back to TCP connect RTT when ICMP is blocked or fails.
+            }
+
+            long tcpMs = MeasureTcpConnectMs(server, port, 1500);
+            if (tcpMs >= 0)
+                return tcpMs;
+
+            if (port != 80)
+            {
+                tcpMs = MeasureTcpConnectMs(server, 80, 1500);
+                if (tcpMs >= 0)
+                    return tcpMs;
+            }
+
+            return -1;
+        }
+
+        private static long MeasureTcpConnectMs(string host, int port, int timeoutMs)
         {
             try
             {
-                Ping _png = new Ping();
-                PingReply rp = _png.Send(server, 1000);
-                return rp.RoundtripTime;
+                using var tcp = new TcpClient();
+                var sw = Stopwatch.StartNew();
+                Task connectTask = tcp.ConnectAsync(host, port);
+                if (connectTask.Wait(timeoutMs) && tcp.Connected)
+                {
+                    sw.Stop();
+                    return Math.Max(1, sw.ElapsedMilliseconds);
+                }
             }
-            catch (Exception ex)
-            {
-                LogManager.Log(MessageLevel.Error, LogSection.Utils, $"{ex.Message} in sending PingRequest");
-                return -1;
-            }
+            catch { }
+            return -1;
         }
         public static string ListToString(List<string> list)
         {
