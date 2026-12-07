@@ -67,7 +67,7 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
                 return ResolveBrush("PrimaryBrush", Colors.RoyalBlue);
 
             if (currentState == DownloadState.MergingSections)
-                return ResolveBrush("InfoBrush", Colors.DodgerBlue);
+                return ResolveBrush("MergeBrush", Color.FromRgb(168, 85, 247));
 
             if (currentState == DownloadState.Repartitioning || currentState == DownloadState.Verifying)
                 return ResolveBrush("VerifyBrush", Colors.MediumPurple);
@@ -97,7 +97,7 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
                 DownloadState.Downloading => ResolveBrush("SuccessBrush", Colors.SeaGreen),
                 DownloadState.Paused => ResolveBrush("WarningBrush", Colors.Orange),
                 DownloadState.Verifying or DownloadState.Repartitioning => ResolveBrush("VerifyBrush", Colors.MediumPurple),
-                DownloadState.MergingSections => ResolveBrush("InfoBrush", Colors.DodgerBlue),
+                DownloadState.MergingSections => ResolveBrush("MergeBrush", Color.FromRgb(168, 85, 247)),
                 DownloadState.Error => ResolveBrush("DangerBrush", Colors.IndianRed),
                 _ => ResolveBrush("AccentBrush", Colors.RoyalBlue)
             };
@@ -111,6 +111,7 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
                 return;
 
             bool canRenderMulti = !currentIsCompleted &&
+                                  currentState != DownloadState.MergingSections &&
                                   currentTotalSize > 0 &&
                                   currentSections.Count > 0;
 

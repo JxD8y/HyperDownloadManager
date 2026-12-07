@@ -158,7 +158,69 @@ namespace HyperDownloadManager.Utils
         }
         public static void OpenExplorer(string? fileSavePath)
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"explorer.exe /select , {fileSavePath}"));
+            ShowInFolder(fileSavePath);
+        }
+
+        public static bool ShowInFolder(string? filePath, string? fallbackFolder = null)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{filePath}\"")
+                    {
+                        UseShellExecute = true
+                    });
+                    return true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(filePath) && Directory.Exists(filePath))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{filePath}\"")
+                    {
+                        UseShellExecute = true
+                    });
+                    return true;
+                }
+
+                string? folder = !string.IsNullOrWhiteSpace(fallbackFolder) && Directory.Exists(fallbackFolder)
+                    ? fallbackFolder
+                    : (!string.IsNullOrWhiteSpace(filePath) ? Path.GetDirectoryName(filePath) : null);
+
+                if (!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"")
+                    {
+                        UseShellExecute = true
+                    });
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"Failed to open folder: {ex.Message}");
+            }
+            return false;
+        }
+
+        public static bool OpenFile(string? filePath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                    return false;
+
+                Process.Start(new ProcessStartInfo(filePath)
+                {
+                    UseShellExecute = true
+                });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"Failed to open file: {ex.Message}");
+                return false;
+            }
         }
 
         internal static float CalculatePercent(long part, long all)

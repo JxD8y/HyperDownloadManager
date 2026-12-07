@@ -24,17 +24,24 @@ namespace HyperDownloadManager.ViewModels.Settings
             this.AllowDrag = true;
             this.UseBit = false;
             this.MinUnitPrefix = Unit.Mb;
+            this.ChartWindowSeconds = 5;
             this.DefaultDownloadFolder = IOUtility.GetSystemDownloadFolder();
             this.Id = new BsonValue(Guid.NewGuid());
         }
 
         private Unit minUnitPrefix;
+        private int chartWindowSeconds = 5;
         private string defaultSaveFolder = "";
         private DownloadState draggedDownloadState;
         private int dragContainer;
         private bool logInMain, useCharts, notifyState, topMost, startUp, runBack, autoPaste, allowDrag, useBit;
         public bool LogInMain { get { return logInMain; } set { logInMain = value; GlobalSupervisor.MainViewModel.ShowLogInMain = value; OnPropertyChanged(); } }
         public bool UseChart { get { return useCharts; } set { useCharts = value; OnPropertyChanged(); } }
+        public int ChartWindowSeconds
+        {
+            get { return chartWindowSeconds <= 0 ? 5 : chartWindowSeconds; }
+            set { chartWindowSeconds = Math.Clamp(value, 5, 120); OnPropertyChanged(); }
+        }
         public bool NotifyOnState { get { return notifyState; } set { notifyState = value; OnPropertyChanged(); } }
         public bool TopMost { get { return topMost; } set { topMost = value; OnPropertyChanged(); } }
         public bool StartUp { get { return startUp; } set { startUp = value; SettingSupervisor.SetStartupState(value); OnPropertyChanged(); } }

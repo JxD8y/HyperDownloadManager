@@ -7,6 +7,7 @@
       xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
       mc:Ignorable="d"
       Width="460" Height="540"
+      PreviewKeyDown="Page_PreviewKeyDown"
       Title="Settings" Background="Transparent">
 
     <Border Style="{DynamicResource CardBorder}" Padding="16">
@@ -26,7 +27,7 @@
                     </Border>
                     <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close">
+                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close (Esc)">
                     <xico:PackIconMaterial Kind="Close" Width="16" Height="16" Foreground="{DynamicResource MutedForegroundBrush}"/>
                 </Label>
             </Grid>
@@ -46,6 +47,7 @@
                            FontSize="13"
                            FontWeight="SemiBold"
                            Cursor="Hand"
+                           ToolTip="General Settings (Ctrl+1)"
                            Foreground="{DynamicResource PrimaryBrush}"
                            MouseLeftButtonDown="Settings_MouseLeftButtonDown"/>
                     <Label Content="Network"
@@ -54,6 +56,7 @@
                            FontSize="13"
                            FontWeight="SemiBold"
                            Cursor="Hand"
+                           ToolTip="Network Settings (Ctrl+2)"
                            Foreground="{DynamicResource MutedForegroundBrush}"
                            MouseLeftButtonDown="Settings_MouseLeftButtonDown"/>
                     <Label Content="Appearance"
@@ -62,6 +65,7 @@
                            FontSize="13"
                            FontWeight="SemiBold"
                            Cursor="Hand"
+                           ToolTip="Appearance Settings (Ctrl+3)"
                            Foreground="{DynamicResource MutedForegroundBrush}"
                            MouseLeftButtonDown="Settings_MouseLeftButtonDown"/>
                 </StackPanel>
@@ -86,10 +90,13 @@
                             <TextBlock Text="Restore Default"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="SaveButton" Style="{DynamicResource PrimaryButton}" Click="SaveButton_Click">
+                    <Button x:Name="SaveButton" Style="{DynamicResource PrimaryButton}" Click="SaveButton_Click" ToolTip="Save Settings (Ctrl+S)">
                         <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                             <xico:PackIconMaterial Kind="ContentSave" Width="15" Height="15" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="Save Settings" Foreground="White"/>
+                            <TextBlock Text="Save Settings" Foreground="White" Margin="0,0,8,0"/>
+                            <Border Style="{StaticResource KbdHintAccentBorder}">
+                                <TextBlock Style="{StaticResource KbdHintAccentText}" Text="Ctrl+S"/>
+                            </Border>
                         </StackPanel>
                     </Button>
                 </StackPanel>

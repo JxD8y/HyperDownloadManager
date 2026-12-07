@@ -28,6 +28,34 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+
+        <Style x:Key="MetricBoxBorder" TargetType="Border">
+            <Setter Property="MinHeight" Value="68"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Background" Value="{DynamicResource SecondaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+        </Style>
+
+        <Style x:Key="ProgressAccentForegroundStyle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CurrentState}" Value="MergingSections">
+                    <Setter Property="Foreground" Value="{DynamicResource MergeBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ProgressAccentLabelStyle" TargetType="Label" BasedOn="{StaticResource {x:Type Label}}">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CurrentState}" Value="MergingSections">
+                    <Setter Property="Foreground" Value="{DynamicResource MergeBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </Page.Resources>
 
     <Grid Margin="16,12,16,12">
@@ -45,12 +73,15 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left: Matching Back Action -->
-            <Border Grid.Column="0" Style="{StaticResource HeaderActionBorder}" x:Name="BackToMain" MouseLeftButtonDown="BackToMain_Click" ToolTip="Back to Downloads">
+            <Border Grid.Column="0" Style="{StaticResource HeaderActionBorder}" x:Name="BackToMain" MouseLeftButtonDown="BackToMain_Click" ToolTip="Back to Downloads (Esc)">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource SecondaryBrush}" Margin="0,0,8,0">
                         <xico:PackIconMaterial Kind="ArrowLeft" Width="14" Height="14" Foreground="{DynamicResource ForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock Text="Downloads" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="Downloads" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                    <Border Style="{StaticResource KbdHintBorder}">
+                        <TextBlock Style="{StaticResource KbdHintText}" Text="Esc" FontSize="9.5"/>
+                    </Border>
                 </StackPanel>
             </Border>
 
@@ -68,8 +99,11 @@
             </StackPanel>
 
             <!-- Right: Matching Creative Pop-Out / Float Action -->
-            <Border Grid.Column="2" Style="{StaticResource HeaderActionBorder}" Padding="10,0,5,0" x:Name="NewWindow" MouseLeftButtonDown="NewWindow_Click" ToolTip="Detach into Floating Mini Window">
+            <Border Grid.Column="2" Style="{StaticResource HeaderActionBorder}" Padding="10,0,5,0" x:Name="NewWindow" MouseLeftButtonDown="NewWindow_Click" ToolTip="Detach into Floating Mini Window (Ctrl+D)">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,7,0">
+                        <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+D" FontSize="9.5"/>
+                    </Border>
                     <TextBlock Text="Float" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}">
                         <xico:PackIconMaterial Kind="PictureInPictureTopRight" Width="14" Height="14" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -82,7 +116,7 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="270"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <!-- Left Column: Speed Chart + File Info -->
@@ -108,8 +142,26 @@
                                 <TextBlock x:Name="CardViewTitle" Text="Transfer Speed" FontSize="13.5" FontWeight="SemiBold"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <!-- Chart Time Window Selector (5s default, changeable) -->
+                                <ComboBox x:Name="ChartWindowSelector"
+                                          Width="70"
+                                          Height="26"
+                                          MinHeight="26"
+                                          FontSize="11.5"
+                                          FontWeight="SemiBold"
+                                          Margin="0,0,8,0"
+                                          ToolTip="Speed graph time window"
+                                          SelectionChanged="ChartWindowSelector_SelectionChanged">
+                                    <ComboBoxItem Content="5s" Tag="5"/>
+                                    <ComboBoxItem Content="10s" Tag="10"/>
+                                    <ComboBoxItem Content="15s" Tag="15"/>
+                                    <ComboBoxItem Content="20s" Tag="20"/>
+                                    <ComboBoxItem Content="30s" Tag="30"/>
+                                    <ComboBoxItem Content="60s" Tag="60"/>
+                                </ComboBox>
+
                                 <!-- Segmented Toggle: Speed Chart vs Threads & Segments -->
-                                <Border CornerRadius="8" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="2" Margin="0,0,8,0">
+                                <Border CornerRadius="8" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="2" Margin="0,0,8,0" ToolTip="Switch Chart / Threads View (Ctrl+T)">
                                     <StackPanel Orientation="Horizontal">
                                         <Border x:Name="ChartModeBtn" CornerRadius="6" Padding="8,3" Cursor="Hand" Background="{DynamicResource AccentSoftBrush}" MouseLeftButtonDown="ChartModeBtn_Click">
                                             <TextBlock x:Name="ChartModeLabel" Text="Chart" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}"/>
@@ -192,7 +244,7 @@
                                                     <!-- Range + Segment Progress Bar -->
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
                                                         <TextBlock Text="{Binding RangeText}" FontFamily="{DynamicResource MonoFont}" FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,4"/>
-                                                        <ProgressBar Height="6"
+                                                        <ProgressBar Height="8"
                                                                      Minimum="0"
                                                                      Maximum="100"
                                                                      Value="{Binding Percent}"
@@ -223,17 +275,22 @@
                                                                  x:Name="MultiProgressBar"
                                                                  Height="14"/>
                             <Grid Grid.Row="1" Margin="0,7,0,0">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding DownloadedSize.DataValue, Converter={StaticResource FloattoString}}" FontSize="12" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding DownloadedSize.DataUnit}" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="3,0,0,0"/>
-                                    <TextBlock Text=" of " FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    <TextBlock Text="{Binding FileSize.DataValue, Converter={StaticResource FloattoString}}" FontSize="12" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding FileSize.DataUnit}" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="3,0,0,0"/>
-                                    <TextBlock x:Name="PartsSummaryText" Text="" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0"/>
-                                </StackPanel>
+                                <TextBlock x:Name="PartsSummaryText"
+                                           Text=""
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                           HorizontalAlignment="Left"
+                                           VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
-                                    <TextBlock Text="%" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                    <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}"
+                                               FontFamily="{DynamicResource MonoFont}"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               Style="{StaticResource ProgressAccentForegroundStyle}"/>
+                                    <TextBlock Text="%"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               Style="{StaticResource ProgressAccentForegroundStyle}"/>
                                 </StackPanel>
                             </Grid>
                         </Grid>
@@ -285,7 +342,7 @@
                                 <xico:PackIconMaterial Kind="Refresh" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                 <StackPanel>
                                     <TextBlock Text="Resume Support" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    <Label Content="{Binding ResumeSupport}" Foreground="{Binding Path=ResumeSupport, Converter={StaticResource BooltoBrush}}" Padding="0" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <Label Content="{Binding ResumeSupport}" Foreground="{Binding Path=ResumeSupport, Converter={StaticResource BoolToStatusBrush}}" Padding="0" FontSize="12.5" FontWeight="SemiBold"/>
                                 </StackPanel>
                             </StackPanel>
                         </Grid>
@@ -294,14 +351,14 @@
             </Grid>
 
             <!-- Right Column: Session Info + Controls -->
-            <Grid Grid.Column="1">
+            <Grid Grid.Column="1" Width="310">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <!-- Session Metrics Card -->
-                <Border Grid.Row="0" Style="{DynamicResource CardBorder}" Padding="14" Margin="0,0,0,12">
+                <Border Grid.Row="0" Style="{DynamicResource CardBorder}" Padding="14,12" Margin="0,0,0,12">
                     <Grid x:Name="InfoPanel">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -313,125 +370,137 @@
                                    FontSize="11"
                                    FontWeight="Bold"
                                    Foreground="{DynamicResource MutedForegroundBrush}"
-                                   Margin="2,0,0,10"/>
+                                   Margin="2,0,0,8"/>
 
-                        <Grid Grid.Row="1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="8"/>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="8"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
+                        <ScrollViewer x:Name="MetricsScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <Grid HorizontalAlignment="Stretch" MinHeight="{Binding ViewportHeight, ElementName=MetricsScrollViewer}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="8"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="8"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
 
-                            <!-- Tile 1: Speed -->
-                            <Border Grid.Row="0" Grid.Column="0" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <xico:PackIconBootstrapIcons Kind="ArrowDownCircleFill" Width="11" Height="11" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="SPEED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                                        <Label Content="{Binding CurrentSpeed.DataValue, Converter={StaticResource FloattoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
-                                        <Label Content="{Binding CurrentSpeed.DataUnit}" x:Name="SpeedUnit" Padding="0" Margin="3,0,0,1" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
-                                        <Label Content="/s" Padding="0" Margin="0,0,0,1" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                                <!-- Tile 1: Speed -->
+                                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource MetricBoxBorder}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <xico:PackIconBootstrapIcons Kind="ArrowDownCircleFill" Width="11" Height="11" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="SPEED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                            <Label Content="{Binding CurrentSpeed.DataValue, Converter={StaticResource FloattoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
+                                            <Label Content="{Binding CurrentSpeed.DataUnit}" x:Name="SpeedUnit" Padding="0" Margin="3,0,0,1" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
+                                            <Label Content="/s" Padding="0" Margin="0,0,0,1" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
 
-                            <!-- Tile 2: Progress -->
-                            <Border Grid.Row="0" Grid.Column="2" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <xico:PackIconMaterial Kind="ProgressDownload" Width="12" Height="12" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="PROGRESS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                                        <Label Content="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource PrimaryBrush}"/>
-                                        <Label Content="%" Padding="0" Margin="1,0,0,1" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Bottom"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                                <!-- Tile 2: Progress -->
+                                <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource MetricBoxBorder}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <xico:PackIconMaterial Kind="ProgressDownload" Width="12" Height="12" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="PROGRESS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                            <Label Content="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14" Style="{StaticResource ProgressAccentLabelStyle}"/>
+                                            <Label Content="%" Padding="0" Margin="1,0,0,1" FontSize="11" FontWeight="SemiBold" Style="{StaticResource ProgressAccentLabelStyle}" VerticalAlignment="Bottom"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
 
-                            <!-- Tile 3: Downloaded -->
-                            <Border Grid.Row="2" Grid.Column="0" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <xico:PackIconMaterial Kind="FileCheckOutline" Width="12" Height="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="DOWNLOADED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                                        <Label Content="{Binding DownloadedSize.DataValue, Converter={StaticResource FloattoString}}" x:Name="downloaded" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
-                                        <Label Content="{Binding DownloadedSize.DataUnit}" Padding="0" Margin="3,0,0,1" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                                <!-- Tile 3: Downloaded -->
+                                <Border Grid.Row="2" Grid.Column="0" Style="{StaticResource MetricBoxBorder}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <xico:PackIconMaterial Kind="FileCheckOutline" Width="12" Height="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="DOWNLOADED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </StackPanel>
+                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                                <TextBlock x:Name="downloaded" Text="{Binding DownloadedSize.DataValue, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="12.5"/>
+                                                <TextBlock Text="{Binding DownloadedSize.DataUnit}" FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,1" VerticalAlignment="Bottom"/>
+                                                <TextBlock Text=" / " FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
+                                                <TextBlock Text="{Binding FileSize.DataValue, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                <TextBlock Text="{Binding FileSize.DataUnit}" FontSize="10.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,1" VerticalAlignment="Bottom"/>
+                                            </StackPanel>
+                                        </Viewbox>
+                                    </Grid>
+                                </Border>
 
-                            <!-- Tile 4: Time Left -->
-                            <Border Grid.Row="2" Grid.Column="2" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <xico:PackIconMaterial Kind="TimerOutline" Width="12" Height="12" Foreground="{DynamicResource WarningBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="TIME LEFT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    </StackPanel>
-                                    <Label Grid.Row="1" VerticalAlignment="Bottom" Content="{Binding RemainingTime, Converter={StaticResource TimeSpantoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
-                                </Grid>
-                            </Border>
+                                <!-- Tile 4: Time Left -->
+                                <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource MetricBoxBorder}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <xico:PackIconMaterial Kind="TimerOutline" Width="12" Height="12" Foreground="{DynamicResource WarningBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="TIME LEFT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </StackPanel>
+                                        <Label Grid.Row="1" VerticalAlignment="Bottom" Content="{Binding RemainingTime, Converter={StaticResource TimeSpantoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
+                                    </Grid>
+                                </Border>
 
-                            <!-- Tile 5: Ping -->
-                            <Border Grid.Row="4" Grid.Column="0" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <xico:PackIconMaterial Kind="Earth" Width="12" Height="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="PING" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                                        <Label Content="{Binding Ping}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
-                                        <Label Content=" ms" Padding="0" Margin="0,0,0,1" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                                <!-- Tile 5: Ping -->
+                                <Border Grid.Row="4" Grid.Column="0" Style="{StaticResource MetricBoxBorder}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <xico:PackIconMaterial Kind="Earth" Width="12" Height="12" Foreground="{Binding Ping, Converter={StaticResource PingToBrush}}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="PING" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                            <Label Content="{Binding Ping}" Foreground="{Binding Ping, Converter={StaticResource PingToBrush}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
+                                            <Label Content=" ms" Padding="0" Margin="0,0,0,1" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Bottom"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
 
-                            <!-- Tile 6: Connections -->
-                            <Border Grid.Row="4" Grid.Column="2" CornerRadius="9" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8" Cursor="Hand" MouseLeftButtonDown="ThreadsTile_Click" ToolTip="Click to view thread / partition progress">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <xico:PackIconBootstrapIcons Kind="PeopleFill" Width="11" Height="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="THREADS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    </StackPanel>
-                                    <Label Grid.Row="1" VerticalAlignment="Bottom" Content="{Binding ConfigViewModel.Connections}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14"/>
-                                </Grid>
-                            </Border>
-                        </Grid>
+                                <!-- Tile 6: Connections -->
+                                <Border Grid.Row="4" Grid.Column="2" Style="{StaticResource MetricBoxBorder}" Cursor="Hand" MouseLeftButtonDown="ThreadsTile_Click" ToolTip="Click to view thread / partition progress">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <xico:PackIconBootstrapIcons Kind="PeopleFill" Width="11" Height="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="THREADS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                        </StackPanel>
+                                        <HDMControls:ThreadStatusDotsControl Grid.Row="1"
+                                                                             x:Name="ThreadDotsControl"
+                                                                             VerticalAlignment="Center"
+                                                                             Margin="0,3,0,2"/>
+                                        <Label Grid.Row="2" VerticalAlignment="Bottom" Content="{Binding ConfigViewModel.Connections}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="13"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </ScrollViewer>
                     </Grid>
                 </Border>
 
@@ -444,21 +513,29 @@
                             <Button x:Name="ResumeDownload"
                                     Style="{DynamicResource SuccessButton}"
                                     Click="ResumeDownload_Click"
+                                    ToolTip="Resume Download (Space)"
                                     Visibility="{Binding IsWorking, Converter={StaticResource BooltoReverseVisiblity}}"
                                     Margin="0,0,0,8">
                                 <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                     <xico:PackIconMaterial Kind="Play" Width="16" Height="16" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Resume Download" Foreground="White" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Resume Download" Foreground="White" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                    <Border Style="{StaticResource KbdHintAccentBorder}">
+                                        <TextBlock Style="{StaticResource KbdHintAccentText}" Text="Space"/>
+                                    </Border>
                                 </StackPanel>
                             </Button>
 
                             <Button x:Name="PauseDownload"
                                     Click="PauseDownload_Click"
+                                    ToolTip="Pause Download (Space)"
                                     Visibility="{Binding ElementName=ResumeDownload, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
                                     Margin="0,0,0,8">
                                 <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                     <xico:PackIconMaterial Kind="Pause" Width="16" Height="16" Foreground="{DynamicResource WarningBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Pause Download" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Pause Download" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                    <Border Style="{StaticResource KbdHintBorder}">
+                                        <TextBlock Style="{StaticResource KbdHintText}" Text="Space"/>
+                                    </Border>
                                     <Label Padding="0" Margin="6,0,0,0" Content="{xico:Material Kind=Alert, Width=15, Height=15}" Visibility="{Binding ResumeSupport, Converter={StaticResource BooltoReverseVisiblity}}" Foreground="{DynamicResource WarningBrush}">
                                         <Label.ToolTip>
                                             <ToolTip Content="Server does not support Resume."/>
@@ -471,19 +548,27 @@
                         <Button x:Name="DownloadSettings"
                                 Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
                                 Click="DownloadSettings_Click"
+                                ToolTip="Download Settings (Ctrl+E)"
                                 Margin="0,0,0,8">
                             <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                 <xico:PackIconBootstrapIcons Kind="GearFill" Width="13" Height="13" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Download Settings" FontWeight="SemiBold"/>
+                                <TextBlock Text="Download Settings" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                <Border Style="{StaticResource KbdHintBorder}">
+                                    <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+E"/>
+                                </Border>
                             </StackPanel>
                         </Button>
 
                         <Button x:Name="DeleteDownload"
                                 Style="{DynamicResource DangerButton}"
+                                ToolTip="Delete Download (Del)"
                                 Click="DeleteDownload_Click">
                             <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                                 <xico:PackIconMaterial Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource DangerBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Delete Download" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold"/>
+                                <TextBlock Text="Delete Download" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                <Border Style="{StaticResource KbdHintBorder}">
+                                    <TextBlock Style="{StaticResource KbdHintText}" Text="Del"/>
+                                </Border>
                             </StackPanel>
                         </Button>
                     </StackPanel>

@@ -535,7 +535,9 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             CloseFile();
         }
 
-        public async Task MergeSectionsAsync(CancellationToken cancellationToken = default)
+        public async Task MergeSectionsAsync(
+            CancellationToken cancellationToken = default,
+            Action<float>? onMergeProgress = null)
         {
             CloseAllSectionStreams();
 
@@ -574,6 +576,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 throw new InvalidDataException(
                     $"Merged size mismatch: expected {expectedTotal} bytes, got {verifiedSize} bytes.");
             }
+
+            long totalMergeBytes = expectedTotal > 0 ? expectedTotal : verifiedSize;
+            long mergedBytes = 0;
+            long lastProgressTick = Environment.TickCount64;
+            onMergeProgress?.Invoke(0f);
 
             string stagingPath = finalPath + ".hdmMergeTmp";
             if (File.Exists(stagingPath))
@@ -618,11 +625,25 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                             await destStream.WriteAsync(mergeBuffer, 0, read, cancellationToken);
                             if (remainingToCopy != long.MaxValue)
                                 remainingToCopy -= read;
+
+                            mergedBytes += read;
+                            if (totalMergeBytes > 0 && onMergeProgress != null)
+                            {
+                                long now = Environment.TickCount64;
+                                if (now - lastProgressTick >= 40 || mergedBytes >= totalMergeBytes)
+                                {
+                                    lastProgressTick = now;
+                                    float pct = Math.Min(100f, (float)(mergedBytes * 100.0 / totalMergeBytes));
+                                    onMergeProgress(pct);
+                                }
+                            }
                         }
                     }
 
                     await destStream.FlushAsync(cancellationToken);
                 }
+
+                onMergeProgress?.Invoke(100f);
 
                 long stagedLength = new FileInfo(stagingPath).Length;
                 if (expectedTotal > 0 && stagedLength != expectedTotal)

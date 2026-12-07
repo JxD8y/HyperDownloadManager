@@ -181,5 +181,41 @@ namespace HyperDownloadManager.Tests.FileIntegrity
             Assert.Equal(server.Payload.Length, new FileInfo(savePath).Length);
             Assert.Equal(server.ExpectedSha256, FaultInjectingHttpServer.ComputeFileSha256(savePath));
         }
+
+        [Fact]
+        public async Task MergeSectionsAsync_ReportsProgressFromZeroToHundred()
+        {
+            const int totalSize = 3 * 1024 * 1024 + 513;
+            byte[] payload = new byte[totalSize];
+            new Random(42).NextBytes(payload);
+
+            string dir = env.CreateCaseDirectory(nameof(MergeSectionsAsync_ReportsProgressFromZeroToHundred));
+            string savePath = Path.Combine(dir, "merged_progress.bin");
+
+            DownloadViewModel model = DownloadTestEnvironment.CreateModel(
+                "http://localhost/merged_progress.bin", savePath, totalSize, resumable: true, connections: 4);
+            var io = new IOCore(model);
+            io.PrepareOrRepartitionSections(4, out _);
+
+            foreach (DownloadSection sec in model.Sections)
+            {
+                File.WriteAllBytes(
+                    sec.PartFilePath,
+                    payload.AsSpan((int)sec.StartOffset, (int)sec.TotalBytes).ToArray());
+            }
+            io.SyncSectionsFromDisk();
+
+            var reported = new List<float>();
+            await io.MergeSectionsAsync(onMergeProgress: pct => reported.Add(pct));
+
+            Assert.True(reported.Count >= 2);
+            Assert.Equal(0f, reported[0]);
+            Assert.Equal(100f, reported[^1]);
+            for (int i = 1; i < reported.Count; i++)
+            {
+                Assert.True(reported[i] >= reported[i - 1], $"Merge progress went backwards: {reported[i - 1]} -> {reported[i]}");
+            }
+            Assert.Equal(totalSize, new FileInfo(savePath).Length);
+        }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -10,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
+using HyperDownloadManager.Utils;
 using HyperDownloadManager.ViewModels;
 using HyperDownloadManager.ViewModels.DataUnit;
 using HyperDownloadManager.ViewModels.Download;
@@ -45,8 +47,10 @@ namespace HyperDownloadManager.Views.Pages.Download
     /// </summary>
     public partial class DownloadDetailView : Page
     {
-        private const int ChartWindowSeconds = 20;
-        private const int MaxBufferedSamples = ChartWindowSeconds + 2;
+        private const int DefaultChartWindowSeconds = 5;
+        private const int MaxBufferedSamples = 125;
+        private const double ChartAnimationDurationMs = 1000.0;
+        private const double MinChartFrameIntervalMs = 32.0;
 
         public int Id { get; private set; }
         public bool IsSeparateWindowOpen;
@@ -61,6 +65,27 @@ namespace HyperDownloadManager.Views.Pages.Download
         private bool isThreadsViewActive = false;
         private int sectionRefreshQueued = 0;
 
+        private int chartWindowSeconds = DefaultChartWindowSeconds;
+        private bool suppressWindowSelectorChanged = false;
+
+        private readonly Stopwatch chartAnimStopwatch = new Stopwatch();
+        private bool isChartAnimating = false;
+        private bool hasAnimatedFrame = false;
+        private double animFromTime;
+        private double animToTime;
+        private double animFromSpeedRaw;
+        private double animToSpeedRaw;
+        private double animFromYMax = 100.0;
+        private double animToYMax = 100.0;
+        private double currentAnimTime;
+        private double currentAnimSpeedRaw;
+        private double currentAnimYMax = 100.0;
+        private double prevSampleTimeForAnim;
+        private double prevSampleSpeedForAnim;
+        private double lastChartRenderMs = -MinChartFrameIntervalMs;
+        private double activeDivisor = UnitConverter.KB;
+        private string activeUnitLabel = "KB/s";
+
         public DownloadDetailView(DownloadViewModel viewModel)
         {
             InitializeComponent();
@@ -68,6 +93,9 @@ namespace HyperDownloadManager.Views.Pages.Download
             this.Id = viewModel.Id;
             this.DataContext = model;
             ThreadsItemsControl.ItemsSource = threadRows;
+
+            chartWindowSeconds = GetConfiguredChartWindowSeconds();
+            SyncChartWindowSelector();
 
             Plot = CreatePlotModel();
             speedChart.DataContext = Plot;
@@ -84,22 +112,44 @@ namespace HyperDownloadManager.Views.Pages.Download
         {
             ThemeSettingsViewModel.OnThemeChanged -= OnThemeChanged;
             ThemeSettingsViewModel.OnThemeChanged += OnThemeChanged;
+            SettingSupervisor.OnSettingsChanged -= OnGeneralSettingsChanged;
+            SettingSupervisor.OnSettingsChanged += OnGeneralSettingsChanged;
             model.SectionsChanged -= Model_SectionsChanged;
             model.SectionsChanged += Model_SectionsChanged;
             model.PropertyChanged -= Model_PropertyChanged;
             model.PropertyChanged += Model_PropertyChanged;
 
+            chartWindowSeconds = GetConfiguredChartWindowSeconds();
+            SyncChartWindowSelector();
             UpdateChartVisibility();
             ApplyChartTheme();
             UpdateModeToggleVisuals();
             RefreshSectionsUi();
+            SnapChartToLatest();
         }
 
         private void DownloadDetailView_Unloaded(object sender, RoutedEventArgs e)
         {
+            StopChartAnimationLoop();
             ThemeSettingsViewModel.OnThemeChanged -= OnThemeChanged;
+            SettingSupervisor.OnSettingsChanged -= OnGeneralSettingsChanged;
             model.SectionsChanged -= Model_SectionsChanged;
             model.PropertyChanged -= Model_PropertyChanged;
+        }
+
+        private void OnGeneralSettingsChanged(object? sender, EventArgs? e)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                int configured = GetConfiguredChartWindowSeconds();
+                if (configured != chartWindowSeconds)
+                {
+                    chartWindowSeconds = configured;
+                    SyncChartWindowSelector();
+                    SnapChartToLatest();
+                }
+                UpdateChartVisibility();
+            });
         }
 
         private void Model_SectionsChanged(object? sender, EventArgs e)
@@ -111,7 +161,8 @@ namespace HyperDownloadManager.Views.Pages.Download
         {
             if (e.PropertyName == nameof(DownloadViewModel.CurrentState) ||
                 e.PropertyName == nameof(DownloadViewModel.IsCompleted) ||
-                e.PropertyName == nameof(DownloadViewModel.FileSize))
+                e.PropertyName == nameof(DownloadViewModel.FileSize) ||
+                (e.PropertyName == nameof(DownloadViewModel.CurrentPercent) && model.CurrentState == DownloadState.MergingSections))
             {
                 QueueSectionsUiRefresh();
             }
@@ -143,30 +194,39 @@ namespace HyperDownloadManager.Views.Pages.Download
             int activeCount = sections.Count(s => s.IsActive && !s.IsCompleted);
             uint configuredThreads = Math.Max(1u, model.ConfigViewModel?.Connections ?? 1u);
 
+            ThreadDotsControl.UpdateThreads(
+                sections,
+                (int)configuredThreads,
+                model.CurrentState,
+                model.IsCompleted);
+
             ThreadsCountBadge.Text = sections.Count > 0 ? $"({sections.Count})" : $"({configuredThreads})";
 
             if (model.IsCompleted)
             {
-                PartsSummaryText.Text = "• All sections merged";
+                PartsSummaryText.Text = "All sections merged";
             }
             else if (model.CurrentState == DownloadState.MergingSections)
             {
-                PartsSummaryText.Text = $"• Merging {sections.Count} sections...";
+                PartsSummaryText.Text = $"Merging {sections.Count} sections... ({model.CurrentPercent:0.0}%)";
             }
             else if (model.CurrentState == DownloadState.Repartitioning)
             {
-                PartsSummaryText.Text = "• Repartitioning sections...";
+                PartsSummaryText.Text = "Repartitioning sections...";
             }
             else if (sections.Count > 0)
             {
                 PartsSummaryText.Text = model.CurrentState == DownloadState.Downloading
-                    ? $"• {activeCount} active / {sections.Count} parts ({completedCount} done)"
-                    : $"• {sections.Count} parts ({completedCount} done)";
+                    ? $"{activeCount} active / {sections.Count} parts ({completedCount} done)"
+                    : $"{sections.Count} parts ({completedCount} done)";
             }
             else
             {
-                PartsSummaryText.Text = $"• {configuredThreads} thread(s)";
+                PartsSummaryText.Text = $"{configuredThreads} thread(s)";
             }
+
+            if (!isThreadsViewActive)
+                return;
 
             if (sections.Count == 0)
             {
@@ -185,7 +245,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             Brush primaryBrush = ResolveBrush("PrimaryBrush", Color.FromRgb(59, 130, 246));
             Brush successBrush = ResolveBrush("SuccessBrush", Color.FromRgb(16, 185, 129));
             Brush warningBrush = ResolveBrush("WarningBrush", Color.FromRgb(245, 158, 11));
-            Brush infoBrush = ResolveBrush("InfoBrush", Color.FromRgb(59, 130, 246));
+            Brush mergeBrush = ResolveBrush("MergeBrush", Color.FromRgb(168, 85, 247));
             Brush mutedBrush = ResolveBrush("MutedForegroundBrush", Color.FromRgb(148, 163, 184));
             Brush dangerBrush = ResolveBrush("DangerBrush", Color.FromRgb(239, 68, 68));
 
@@ -199,7 +259,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                     : (model.IsCompleted ? 100.0 : 0.0);
 
                 (string statusText, Brush statusBrush) = model.CurrentState == DownloadState.MergingSections
-                    ? ("Merging", infoBrush)
+                    ? ("Merging", mergeBrush)
                     : sec.IsCompleted
                         ? ("Completed", primaryBrush)
                         : sec.IsActive && model.CurrentState == DownloadState.Downloading
@@ -256,10 +316,18 @@ namespace HyperDownloadManager.Views.Pages.Download
             isThreadsViewActive = active;
             ChartViewContainer.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
             ThreadsViewContainer.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            ChartWindowSelector.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
             CardViewTitle.Text = active ? "Threads & Partitions" : "Transfer Speed";
             UpdateModeToggleVisuals();
             if (active)
+            {
+                StopChartAnimationLoop();
                 RefreshSectionsUi();
+            }
+            else
+            {
+                SnapChartToLatest();
+            }
         }
 
         private void UpdateModeToggleVisuals()
@@ -361,8 +429,8 @@ namespace HyperDownloadManager.Views.Pages.Download
                 MajorGridlineStyle = LineStyle.None,
                 MinorGridlineStyle = LineStyle.None,
                 Minimum = 0,
-                Maximum = ChartWindowSeconds,
-                MajorStep = 5,
+                Maximum = chartWindowSeconds,
+                MajorStep = ComputeXMajorStep(chartWindowSeconds),
                 TextColor = textColor,
                 IsZoomEnabled = false,
                 IsPanEnabled = false,
@@ -412,7 +480,66 @@ namespace HyperDownloadManager.Views.Pages.Download
         private void BackToMain_Click(object sender, RoutedEventArgs e)
         {
             if (GlobalSupervisor.MainWindow != null)
+            {
                 GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
+                GlobalSupervisor.DownloadPage?.FocusDownloadList();
+            }
+        }
+
+        private static int GetConfiguredChartWindowSeconds()
+        {
+            int configured = GlobalSupervisor.GeneralSettingsViewModel?.ChartWindowSeconds ?? DefaultChartWindowSeconds;
+            return Math.Clamp(configured <= 0 ? DefaultChartWindowSeconds : configured, 5, 120);
+        }
+
+        private void SyncChartWindowSelector()
+        {
+            if (ChartWindowSelector == null)
+                return;
+
+            suppressWindowSelectorChanged = true;
+            try
+            {
+                int selectedIndex = 0;
+                for (int i = 0; i < ChartWindowSelector.Items.Count; i++)
+                {
+                    if (ChartWindowSelector.Items[i] is ComboBoxItem item &&
+                        int.TryParse(item.Tag?.ToString(), out int val) &&
+                        val == chartWindowSeconds)
+                    {
+                        selectedIndex = i;
+                        break;
+                    }
+                }
+                ChartWindowSelector.SelectedIndex = selectedIndex;
+            }
+            finally
+            {
+                suppressWindowSelectorChanged = false;
+            }
+        }
+
+        private void ChartWindowSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (suppressWindowSelectorChanged)
+                return;
+
+            if (ChartWindowSelector.SelectedItem is ComboBoxItem item &&
+                int.TryParse(item.Tag?.ToString(), out int newWindowSeconds))
+            {
+                newWindowSeconds = Math.Clamp(newWindowSeconds, 5, 120);
+                if (newWindowSeconds == chartWindowSeconds)
+                    return;
+
+                chartWindowSeconds = newWindowSeconds;
+                if (SettingSupervisor.GeneralSettings != null)
+                {
+                    SettingSupervisor.GeneralSettings.ChartWindowSeconds = newWindowSeconds;
+                    SettingSupervisor.SaveGeneralSettings();
+                }
+
+                SnapChartToLatest();
+            }
         }
 
         public void ChartUpdate()
@@ -420,16 +547,27 @@ namespace HyperDownloadManager.Views.Pages.Download
             if (!GlobalSupervisor.GeneralSettingsViewModel.UseChart)
                 return;
 
-            speedChart.Dispatcher.Invoke(() =>
+            var dispatcher = speedChart.Dispatcher;
+            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                return;
+
+            dispatcher.BeginInvoke(() =>
             {
+                if (recentSamples.Count == 0)
+                {
+                    recentSamples.Add((0.0, 0L));
+                    currentAnimTime = 0.0;
+                    currentAnimSpeedRaw = 0.0;
+                    hasAnimatedFrame = true;
+                }
+
                 sTime = TimeSpan.FromSeconds(sTime.TotalSeconds + 1);
                 double currentSec = sTime.TotalSeconds;
                 long rawSpeed = Math.Max(0L, this.model.CurrentSpeed.OriginData);
 
                 recentSamples.Add((currentSec, rawSpeed));
 
-                // Omit points older than the 20s window (+1 anchor point for smooth spline entry) to bound memory
-                double pruneCutoff = currentSec - ChartWindowSeconds - 1;
+                double pruneCutoff = currentSec - MaxBufferedSamples;
                 while (recentSamples.Count > 0 && recentSamples[0].TimeSeconds < pruneCutoff)
                 {
                     recentSamples.RemoveAt(0);
@@ -439,49 +577,242 @@ namespace HyperDownloadManager.Views.Pages.Download
                     recentSamples.RemoveAt(0);
                 }
 
-                if (Plot.Series.Count == 0 || Plot.Series[0] is not AreaSeries speedPoints || xAxis == null || yAxis == null)
-                    return;
+                double windowEnd = Math.Max(chartWindowSeconds, currentSec);
+                double windowStart = Math.Max(0, windowEnd - chartWindowSeconds);
 
-                double windowEnd = Math.Max(ChartWindowSeconds, currentSec);
-                double windowStart = Math.Max(0, windowEnd - ChartWindowSeconds);
-
-                // Calculate peak strictly within the visible 20s window so Y-axis scales up and down dynamically
-                long windowPeakRaw = 0;
-                for (int i = 0; i < recentSamples.Count; i++)
-                {
-                    if (recentSamples[i].TimeSeconds >= windowStart && recentSamples[i].RawSpeed > windowPeakRaw)
-                    {
-                        windowPeakRaw = recentSamples[i].RawSpeed;
-                    }
-                }
-
+                long windowPeakRaw = ComputeWindowPeak(windowStart);
                 bool useBit = GlobalSupervisor.GeneralSettingsViewModel.UseBit;
-                (double divisor, string unitLabel) = SelectScaleUnit(windowPeakRaw, useBit);
+                (double targetDivisor, string targetUnitLabel) = SelectScaleUnit(windowPeakRaw, useBit);
+                (double targetNiceMax, _) = ComputeDynamicYBounds(windowPeakRaw / targetDivisor);
 
-                double peakScaled = windowPeakRaw / divisor;
-                (double niceMax, double step) = ComputeDynamicYBounds(peakScaled);
+                double prevDivisor = activeDivisor > 0 ? activeDivisor : targetDivisor;
+                double carriedYMax = hasAnimatedFrame
+                    ? currentAnimYMax * (prevDivisor / targetDivisor)
+                    : targetNiceMax;
 
-                speedPoints.Points.Clear();
-                for (int i = 0; i < recentSamples.Count; i++)
+                if (carriedYMax <= 0 || double.IsNaN(carriedYMax) || double.IsInfinity(carriedYMax))
+                    carriedYMax = targetNiceMax;
+
+                double prevSampleSec = recentSamples.Count >= 2 ? recentSamples[^2].TimeSeconds : 0.0;
+                double prevSampleSpeed = recentSamples.Count >= 2 ? recentSamples[^2].RawSpeed : 0.0;
+
+                bool canContinueSmoothly = hasAnimatedFrame && currentAnimTime < currentSec && currentAnimTime >= prevSampleSec - 1.5;
+                animFromTime = canContinueSmoothly ? currentAnimTime : prevSampleSec;
+                animToTime = currentSec;
+                animFromSpeedRaw = canContinueSmoothly ? currentAnimSpeedRaw : prevSampleSpeed;
+                animToSpeedRaw = rawSpeed;
+                prevSampleTimeForAnim = prevSampleSec;
+                prevSampleSpeedForAnim = prevSampleSpeed;
+                animFromYMax = carriedYMax;
+                animToYMax = targetNiceMax;
+                activeDivisor = targetDivisor;
+                activeUnitLabel = targetUnitLabel;
+
+                if (!IsLoaded || isThreadsViewActive)
                 {
-                    var sample = recentSamples[i];
-                    speedPoints.Points.Add(new DataPoint(sample.TimeSeconds, sample.RawSpeed / divisor));
+                    currentAnimTime = animToTime;
+                    currentAnimSpeedRaw = animToSpeedRaw;
+                    currentAnimYMax = animToYMax;
+                    hasAnimatedFrame = true;
+                    return;
                 }
-                speedPoints.TrackerFormatString = $"{{4:0.##}} {unitLabel}";
 
-                xAxis.Minimum = windowStart;
-                xAxis.Maximum = windowEnd;
-                xAxis.MajorStep = 5;
-                xAxis.Reset();
-
-                yAxis.Minimum = 0;
-                yAxis.Maximum = niceMax;
-                yAxis.MajorStep = step;
-                yAxis.Unit = unitLabel;
-                yAxis.Reset();
-
-                Plot.InvalidatePlot(true);
+                lastChartRenderMs = -MinChartFrameIntervalMs;
+                chartAnimStopwatch.Restart();
+                StartChartAnimationLoop();
             });
+        }
+
+        private void SnapChartToLatest()
+        {
+            if (xAxis == null || yAxis == null)
+                return;
+
+            StopChartAnimationLoop();
+
+            if (recentSamples.Count == 0)
+            {
+                xAxis.Minimum = 0;
+                xAxis.Maximum = chartWindowSeconds;
+                xAxis.MajorStep = ComputeXMajorStep(chartWindowSeconds);
+                xAxis.Reset();
+                Plot.InvalidatePlot(false);
+                return;
+            }
+
+            double latestSec = recentSamples[^1].TimeSeconds;
+            long latestSpeed = recentSamples[^1].RawSpeed;
+            double windowEnd = Math.Max(chartWindowSeconds, latestSec);
+            double windowStart = Math.Max(0, windowEnd - chartWindowSeconds);
+
+            long windowPeakRaw = ComputeWindowPeak(windowStart);
+            bool useBit = GlobalSupervisor.GeneralSettingsViewModel.UseBit;
+            (double targetDivisor, string targetUnitLabel) = SelectScaleUnit(windowPeakRaw, useBit);
+            (double targetNiceMax, _) = ComputeDynamicYBounds(windowPeakRaw / targetDivisor);
+
+            activeDivisor = targetDivisor;
+            activeUnitLabel = targetUnitLabel;
+            animToTime = latestSec;
+            animToSpeedRaw = latestSpeed;
+            currentAnimTime = latestSec;
+            currentAnimSpeedRaw = latestSpeed;
+            currentAnimYMax = targetNiceMax;
+            hasAnimatedFrame = true;
+
+            RenderChartFrame(currentAnimTime, currentAnimSpeedRaw, currentAnimYMax, activeDivisor, activeUnitLabel);
+        }
+
+        private long ComputeWindowPeak(double windowStart)
+        {
+            long peak = 0;
+            for (int i = 0; i < recentSamples.Count; i++)
+            {
+                if (recentSamples[i].TimeSeconds >= windowStart && recentSamples[i].RawSpeed > peak)
+                {
+                    peak = recentSamples[i].RawSpeed;
+                }
+            }
+            return peak;
+        }
+
+        private void StartChartAnimationLoop()
+        {
+            if (isChartAnimating)
+                return;
+
+            isChartAnimating = true;
+            CompositionTarget.Rendering -= OnChartAnimationFrame;
+            CompositionTarget.Rendering += OnChartAnimationFrame;
+        }
+
+        private void StopChartAnimationLoop()
+        {
+            if (!isChartAnimating)
+                return;
+
+            isChartAnimating = false;
+            CompositionTarget.Rendering -= OnChartAnimationFrame;
+        }
+
+        private void OnChartAnimationFrame(object? sender, EventArgs e)
+        {
+            if (!GlobalSupervisor.GeneralSettingsViewModel.UseChart || !IsLoaded || isThreadsViewActive)
+            {
+                StopChartAnimationLoop();
+                return;
+            }
+
+            double elapsedMs = chartAnimStopwatch.Elapsed.TotalMilliseconds;
+            double u = Math.Clamp(elapsedMs / ChartAnimationDurationMs, 0.0, 1.0);
+            if (u < 1.0 && (elapsedMs - lastChartRenderMs) < MinChartFrameIntervalMs)
+                return;
+
+            lastChartRenderMs = elapsedMs;
+            double ease = 1.0 - Math.Pow(1.0 - u, 3.0);
+
+            currentAnimTime = animFromTime + (animToTime - animFromTime) * u;
+            if (currentAnimTime < prevSampleTimeForAnim && prevSampleTimeForAnim > animFromTime)
+            {
+                double segU = Math.Clamp((currentAnimTime - animFromTime) / (prevSampleTimeForAnim - animFromTime), 0.0, 1.0);
+                currentAnimSpeedRaw = animFromSpeedRaw + (prevSampleSpeedForAnim - animFromSpeedRaw) * segU;
+            }
+            else
+            {
+                double segStartTime = Math.Max(animFromTime, prevSampleTimeForAnim);
+                double segStartSpeed = prevSampleTimeForAnim >= animFromTime ? prevSampleSpeedForAnim : animFromSpeedRaw;
+                double span = Math.Max(0.001, animToTime - segStartTime);
+                double segU = Math.Clamp((currentAnimTime - segStartTime) / span, 0.0, 1.0);
+                double segEase = 1.0 - Math.Pow(1.0 - segU, 3.0);
+                currentAnimSpeedRaw = segStartSpeed + (animToSpeedRaw - segStartSpeed) * segEase;
+            }
+
+            currentAnimYMax = animFromYMax + (animToYMax - animFromYMax) * ease;
+            hasAnimatedFrame = true;
+
+            RenderChartFrame(currentAnimTime, currentAnimSpeedRaw, currentAnimYMax, activeDivisor, activeUnitLabel);
+
+            if (u >= 1.0)
+            {
+                StopChartAnimationLoop();
+            }
+        }
+
+        private void RenderChartFrame(double headTime, double headSpeedRaw, double yMax, double divisor, string unitLabel)
+        {
+            if (Plot.Series.Count == 0 || Plot.Series[0] is not AreaSeries speedPoints || xAxis == null || yAxis == null)
+                return;
+
+            double windowEnd = Math.Max(chartWindowSeconds, headTime);
+            double windowStart = Math.Max(0, windowEnd - chartWindowSeconds);
+            double sampleCutoff = windowStart - 2.0;
+
+            speedPoints.Points.Clear();
+            double lastCommittedTime = -1.0;
+            for (int i = 0; i < recentSamples.Count; i++)
+            {
+                var sample = recentSamples[i];
+                if (sample.TimeSeconds >= headTime - 0.02)
+                    break;
+
+                if (sample.TimeSeconds >= sampleCutoff)
+                {
+                    speedPoints.Points.Add(new DataPoint(sample.TimeSeconds, sample.RawSpeed / divisor));
+                    lastCommittedTime = sample.TimeSeconds;
+                }
+            }
+
+            if (headTime > lastCommittedTime)
+            {
+                speedPoints.Points.Add(new DataPoint(headTime, Math.Max(0.0, headSpeedRaw) / divisor));
+            }
+
+            speedPoints.TrackerFormatString = $"{{4:0.##}} {unitLabel}";
+
+            xAxis.Minimum = windowStart;
+            xAxis.Maximum = windowEnd;
+            xAxis.MajorStep = ComputeXMajorStep(chartWindowSeconds);
+
+            double safeYMax = Math.Max(1.0, yMax);
+            yAxis.Minimum = 0;
+            yAxis.Maximum = safeYMax;
+            yAxis.MajorStep = ComputeNiceStepForMax(safeYMax);
+            yAxis.Unit = unitLabel;
+
+            Plot.InvalidatePlot(true);
+        }
+
+        private static double ComputeXMajorStep(int windowSeconds)
+        {
+            if (windowSeconds <= 6)
+                return 1;
+            if (windowSeconds <= 12)
+                return 2;
+            if (windowSeconds <= 20)
+                return 3;
+            if (windowSeconds <= 35)
+                return 5;
+            return 10;
+        }
+
+        private static double ComputeNiceStepForMax(double max)
+        {
+            if (max <= 0)
+                return 25;
+
+            double roughStep = max / 4.0;
+            double magnitude = Math.Pow(10, Math.Floor(Math.Log10(roughStep)));
+            double fraction = roughStep / magnitude;
+
+            double niceFraction = fraction switch
+            {
+                <= 1.0 => 1.0,
+                <= 2.0 => 2.0,
+                <= 2.5 => 2.5,
+                <= 5.0 => 5.0,
+                _ => 10.0
+            };
+
+            return niceFraction * magnitude;
         }
 
         private static (double Divisor, string UnitLabel) SelectScaleUnit(long peakRaw, bool useBit)
@@ -573,6 +904,69 @@ namespace HyperDownloadManager.Views.Pages.Download
                 else if (GlobalSupervisor.MainWindow != null)
                 {
                     GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
+                }
+            }
+        }
+
+        public void HandleKeyDown(KeyEventArgs e)
+        {
+            if (KeyboardHelper.IsOpenDropDownOrMenu() || KeyboardHelper.IsTextInputFocused())
+                return;
+
+            ModifierKeys modifiers = Keyboard.Modifiers;
+
+            if (e.Key == Key.Escape ||
+                (modifiers == ModifierKeys.Alt && e.SystemKey == Key.Left) ||
+                (modifiers == ModifierKeys.None && e.Key == Key.Back))
+            {
+                if (this.model.IsSeparateWindowOpen)
+                    this.model.DownloadWindow?.Close();
+                else
+                    BackToMain_Click(this, new RoutedEventArgs());
+
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control)
+            {
+                if (e.Key == Key.T)
+                {
+                    SetThreadsViewActive(!isThreadsViewActive);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.D && !this.model.IsSeparateWindowOpen)
+                {
+                    NewWindow_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.E && !this.model.IsCompleted)
+                {
+                    DownloadSettings_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (modifiers == ModifierKeys.None)
+            {
+                if (e.Key == Key.Space && !KeyboardHelper.IsInteractiveControlFocused() && !this.model.IsCompleted)
+                {
+                    if (this.model.IsWorking)
+                        PauseDownload_Click(this, new RoutedEventArgs());
+                    else
+                        ResumeDownload_Click(this, new RoutedEventArgs());
+
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.Delete)
+                {
+                    DeleteDownload_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
                 }
             }
         }

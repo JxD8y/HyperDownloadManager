@@ -17,6 +17,7 @@
         Background="{DynamicResource BackgroundBrush}"
         Foreground="{DynamicResource ForegroundBrush}"
         Closing="Window_Closing"
+        PreviewKeyDown="Window_PreviewKeyDown"
         ResizeMode="CanResize">
     <Grid>
         <Frame x:Name="MainFrame" NavigationUIVisibility="Hidden"/>

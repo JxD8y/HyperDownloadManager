@@ -9,6 +9,8 @@
       xmlns:HDMControls="clr-namespace:HyperDownloadManager.Styles.Controls.CustomControls"
       mc:Ignorable="d"
       Width="500" MaxHeight="560"
+      Loaded="Page_Loaded"
+      PreviewKeyDown="Page_PreviewKeyDown"
       Title="NewDownload" Background="Transparent">
 
     <Border Padding="16"
@@ -31,7 +33,7 @@
                     </Border>
                     <TextBlock Text="New Download" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close">
+                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close (Esc)">
                     <xico:PackIconMaterial Kind="Close" Width="16" Height="16" Foreground="{DynamicResource MutedForegroundBrush}"/>
                 </Label>
             </Grid>
@@ -209,7 +211,7 @@
                                             <DataTemplate>
                                                 <StackPanel Orientation="Horizontal">
                                                     <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,8,0"/>
-                                                    <Label Content="{Binding FileName}" Foreground="{Binding Resumable, Converter={StaticResource BooltoBrush}}" Padding="0" VerticalAlignment="Center"/>
+                                                    <Label Content="{Binding FileName}" Foreground="{Binding Resumable, Converter={StaticResource BoolToStatusBrush}}" Padding="0" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
@@ -246,14 +248,14 @@
                                Style="{DynamicResource ButtonicLabel}"
                                Visibility="Visible"
                                Foreground="{DynamicResource PrimaryBrush}"
-                               ToolTip="Switch to Batch / Multi-Link Mode"/>
+                               ToolTip="Switch to Batch / Multi-Link Mode (Ctrl+M)"/>
                         <Label Content="{xico:Material Kind=Ungroup, Width=18, Height=18}"
                                Visibility="{Binding ElementName=multiLinkMode, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
                                x:Name="singlelinkmode"
                                Style="{DynamicResource ButtonicLabel}"
                                MouseLeftButtonDown="multiLinkMode_MouseLeftButtonDown"
                                Foreground="{DynamicResource PrimaryBrush}"
-                               ToolTip="Switch to Single Link Mode"/>
+                               ToolTip="Switch to Single Link Mode (Ctrl+M)"/>
                     </StackPanel>
                 </Grid>
 
@@ -336,13 +338,17 @@
             <!-- Footer -->
             <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,6,0,0">
                 <Grid>
-                    <Label HorizontalAlignment="Left"
-                           Content="{xico:BootstrapIcons Kind=Sliders, Width=16, Height=16}"
-                           x:Name="expandSettings"
-                           Style="{DynamicResource ButtonicLabel}"
-                           Foreground="{DynamicResource MutedForegroundBrush}"
-                           MouseLeftButtonDown="expandSettings_MouseLeftButtonDown"
-                           ToolTip="Advanced Options"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Label Content="{xico:BootstrapIcons Kind=Sliders, Width=16, Height=16}"
+                               x:Name="expandSettings"
+                               Style="{DynamicResource ButtonicLabel}"
+                               Foreground="{DynamicResource MutedForegroundBrush}"
+                               MouseLeftButtonDown="expandSettings_MouseLeftButtonDown"
+                               ToolTip="Advanced Options (Ctrl+E)"/>
+                        <Border Style="{StaticResource KbdHintBorder}" Margin="4,0,0,0" IsHitTestVisible="False">
+                            <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+E" FontSize="9.5"/>
+                        </Border>
+                    </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Border x:Name="AddDownloadLabel"
@@ -352,10 +358,14 @@
                                 Background="{DynamicResource PrimaryBrush}"
                                 CornerRadius="8"
                                 Padding="14,7"
-                                Cursor="Hand">
+                                Cursor="Hand"
+                                ToolTip="Start Download (Enter / Ctrl+Enter)">
                             <StackPanel Orientation="Horizontal">
                                 <xico:PackIconMaterial Kind="Play" Width="15" Height="15" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Start Download" FontSize="13" FontWeight="SemiBold" Foreground="White"/>
+                                <TextBlock Text="Start Download" FontSize="13" FontWeight="SemiBold" Foreground="White" Margin="0,0,8,0"/>
+                                <Border Style="{StaticResource KbdHintAccentBorder}">
+                                    <TextBlock Style="{StaticResource KbdHintAccentText}" Text="Ctrl+Enter"/>
+                                </Border>
                             </StackPanel>
                         </Border>
                         <Label HorizontalAlignment="Center"

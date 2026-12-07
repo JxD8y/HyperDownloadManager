@@ -27,6 +27,7 @@
             <System:Double x:Key="Width">780</System:Double>
 
             <converters:BooltoBrush x:Key="BooltoBrush"/>
+            <converters:BoolToStatusBrush x:Key="BoolToStatusBrush"/>
             <converters:LongTostring x:Key="LongtoString"/>
             <converters:SizeUnittoString x:Key="SizeUnittoString"/>
             <converters:BooltoReverseVisiblity x:Key="BooltoReverseVisiblity"/>
@@ -39,6 +40,7 @@
             <converters:ReverseBool x:Key="ReverseBool"/>
             <converters:BoolToOpacity x:Key="BoolToOpacity"/>
             <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
+            <converters:PingToBrush x:Key="PingToBrush"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

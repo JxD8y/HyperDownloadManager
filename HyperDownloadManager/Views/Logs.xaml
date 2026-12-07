@@ -41,7 +41,7 @@
                             <TextBlock Text="Clear All" Foreground="{DynamicResource DangerBrush}"/>
                         </StackPanel>
                     </Button>
-                    <Label Style="{DynamicResource ButtonicLabel}" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close">
+                    <Label Style="{DynamicResource ButtonicLabel}" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close (Esc)">
                         <xico:PackIconMaterial Kind="Close" Width="16" Height="16" Foreground="{DynamicResource MutedForegroundBrush}"/>
                     </Label>
                 </StackPanel>

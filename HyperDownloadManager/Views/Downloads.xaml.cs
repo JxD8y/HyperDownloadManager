@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.DownloadDialog;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
 using HyperDownloadManager.Log;
+using HyperDownloadManager.Utils;
 using HyperDownloadManager.ViewModels.Download;
 using HyperDownloadManager.ViewModels.Download.Container;
 using HyperDownloadManager.Views.Pages;
@@ -60,51 +62,153 @@ namespace HyperDownloadManager.Views
         {
             ContainerCombo.DataContext = ContainerManager.Containers;
             this.DataContext = ContainerManager.CurrentContainer;
+            ClearSelection();
             ApplySearchAndFilter();
+        }
+
+        public void FocusDownloadList()
+        {
+            DownloadScroller.Focus();
+        }
+
+        private List<DownloadViewModel> GetVisibleDownloads()
+        {
+            return downloadscontainer.Items.OfType<DownloadViewModel>().ToList();
+        }
+
+        private DownloadViewModel? GetSelectedDownload()
+        {
+            if (selected_id == 0)
+                return null;
+            return GetVisibleDownloads().FirstOrDefault(d => d.Id == selected_id);
+        }
+
+        private void ClearSelection()
+        {
+            foreach (var downloadView in DownloadManager.DownloadViewModels)
+                downloadView.Selected = false;
+
+            selected_id = 0;
+            DelDownload.IsEnabled = false;
+            stateButton.IsEnabled = false;
         }
 
         private void addNew_Click(object sender, RoutedEventArgs e)
         {
             DialogManager.ShowDialog("New Download", new NewDownloadDialog());
         }
-        private void ShowDownloadDetail(object sender, MouseButtonEventArgs e)
+
+        private void SelectDownloadRow(DownloadViewModel downloadViewModel, bool scrollIntoView = false)
+        {
+            foreach (var downloadView in DownloadManager.DownloadViewModels)
+                downloadView.Selected = false;
+
+            downloadViewModel.Selected = true;
+            downloadViewModel.ErrorMessage = "";
+            selected_id = downloadViewModel.Id;
+            stateButton.IsEnabled = !downloadViewModel.IsCompleted;
+            DelDownload.IsEnabled = true;
+            PauseButton.Visibility = downloadViewModel.IsWorking ? Visibility.Visible : Visibility.Collapsed;
+
+            if (scrollIntoView)
+            {
+                if (downloadscontainer.ItemContainerGenerator.ContainerFromItem(downloadViewModel) is FrameworkElement element)
+                {
+                    element.BringIntoView();
+                }
+            }
+        }
+
+        private void DownloadRow_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is Grid grid && grid.Tag is int id)
+            {
+                DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
+                if (downloadViewModel != null)
+                {
+                    SelectDownloadRow(downloadViewModel);
+                    FocusDownloadList();
+                }
+            }
+        }
+
+        private async void ShowDownloadDetail(object sender, MouseButtonEventArgs e)
         {
             try
             {
-                if(sender is Grid grid)
+                if (sender is Grid grid && grid.Tag is int id)
                 {
-                    int id = (int)(grid.Tag);
+                    DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
+                    if (downloadViewModel == null)
+                        return;
+
                     if (e.ClickCount == 2)
                     {
-                        DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
-                        if (downloadViewModel != null && !downloadViewModel.IsSeparateWindowOpen)
-                        {
-                            GlobalSupervisor.MainWindow.mainFrame.Content = downloadViewModel.DetailPage;
-                        }
+                        await ActivateDownloadAsync(downloadViewModel);
                     }
                     else
                     {
-                        DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
-                        if(downloadViewModel != null)
-                        {
-                            foreach (var downloadView in DownloadManager.DownloadViewModels)
-                                downloadView.Selected = false;
-                            downloadViewModel.Selected = true;
-                            downloadViewModel.ErrorMessage = "";
-                            selected_id = id;
-                            stateButton.IsEnabled = true;
-                            DelDownload.IsEnabled = true;
-                            if (downloadViewModel.IsWorking)
-                                PauseButton.Visibility = Visibility.Visible;
-                            else
-                                PauseButton.Visibility = Visibility.Collapsed;
-                        }
+                        SelectDownloadRow(downloadViewModel);
+                        FocusDownloadList();
                     }
                 }
             }
             catch (Exception ex)
             {
                 LogManager.Log(MessageLevel.Error, LogSection.Download, $"cannot show download: {ex.Message}");
+            }
+        }
+
+        private async Task ActivateDownloadAsync(DownloadViewModel downloadViewModel)
+        {
+            try
+            {
+                if (downloadViewModel.IsCompleted)
+                {
+                    string fileName = string.IsNullOrWhiteSpace(downloadViewModel.CurrentFileName)
+                        ? "this file"
+                        : downloadViewModel.CurrentFileName;
+                    MessageBoxStatus? answer = await DialogManager.ShowMessageBox(
+                        $"Do you want to open this finished download?\n\n{fileName}",
+                        MessageLevel.Info,
+                        ButtonOrder.YESNO,
+                        false);
+                    if (answer == MessageBoxStatus.YES)
+                    {
+                        await OpenDownloadedFileWithFallbackAsync(downloadViewModel);
+                    }
+                }
+                else if (!downloadViewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
+                {
+                    GlobalSupervisor.MainWindow.mainFrame.Content = downloadViewModel.DetailPage;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Error, LogSection.Download, $"cannot show download: {ex.Message}");
+            }
+        }
+
+        private static async Task OpenDownloadedFileWithFallbackAsync(DownloadViewModel downloadViewModel)
+        {
+            if (IOUtility.OpenFile(downloadViewModel.FileSavePath))
+                return;
+
+            MessageBoxStatus? fallback = await DialogManager.ShowMessageBox(
+                "Could not open the file (it may have been moved or removed).\nOpen the containing folder instead?",
+                MessageLevel.Warning,
+                ButtonOrder.YESNO,
+                false);
+            if (fallback == MessageBoxStatus.YES)
+            {
+                if (!IOUtility.ShowInFolder(downloadViewModel.FileSavePath, downloadViewModel.CurrentSaveFileDirectory))
+                {
+                    await DialogManager.ShowMessageBox(
+                        "The destination folder could not be found.",
+                        MessageLevel.Error,
+                        ButtonOrder.OK,
+                        false);
+                }
             }
         }
         #region TopButtonsEvents
@@ -230,11 +334,19 @@ namespace HyperDownloadManager.Views
 
         private async void DelDownload_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            await DeleteSelectedDownloadAsync();
+        }
+
+        private async Task DeleteSelectedDownloadAsync()
+        {
+            DownloadViewModel? viewModel = DownloadManager.GetDownloadViewModel(selected_id);
+            if (viewModel == null)
+                return;
+
             if (await DialogManager.ShowMessageBox("Do you want to Remove this Download?\nFile will be removed", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
             {
-                DownloadViewModel? viewModel = DownloadManager.GetDownloadViewModel(selected_id);
-                if (viewModel != null)
-                    DownloadManager.Remove(viewModel);
+                DownloadManager.Remove(viewModel);
+                ClearSelection();
             }
         }
         #endregion
@@ -261,40 +373,95 @@ namespace HyperDownloadManager.Views
             }
         }
 
+        private static DownloadViewModel? GetDownloadFromMenuItem(object sender)
+        {
+            if (sender is MenuItem item && item.Tag is int id)
+                return DownloadManager.GetDownloadViewModel(id);
+            return null;
+        }
+
+        private async void openFileContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+            {
+                await OpenDownloadedFileWithFallbackAsync(viewModel);
+            }
+        }
+
+        private async void showInFolderContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null && !IOUtility.ShowInFolder(viewModel.FileSavePath, viewModel.CurrentSaveFileDirectory))
+            {
+                await DialogManager.ShowMessageBox(
+                    "The destination file or folder could not be found.",
+                    MessageLevel.Warning,
+                    ButtonOrder.OK,
+                    false);
+            }
+        }
+
+        private void downloadInfoContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+            {
+                DialogManager.ShowDialog("Download Info", new DownloadInfoDialog(viewModel), DialogMode.InApp);
+            }
+        }
+
+        private void viewDetailsContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null && !viewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
+            {
+                GlobalSupervisor.MainWindow.mainFrame.Content = viewModel.DetailPage;
+            }
+        }
+
+        private void copyUrlContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null && !string.IsNullOrWhiteSpace(viewModel.CurrentUrl))
+            {
+                Clipboard.SetText(viewModel.CurrentUrl);
+                LogManager.Log(MessageLevel.Info, LogSection.Download, $"Copied URL for: {viewModel.DownloadName}");
+            }
+        }
+
+        private async void deleteDownloadContext_Click(object sender, RoutedEventArgs e)
+        {
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null &&
+                await DialogManager.ShowMessageBox("Do you want to Remove this Download?\nFile will be removed", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
+            {
+                DownloadManager.Remove(viewModel);
+            }
+        }
+
         private void downloadSettingsContext_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
+            DownloadViewModel? downloadViewModel = GetDownloadFromMenuItem(sender);
+            if (downloadViewModel != null && downloadViewModel.DownloadSettingsPage != null)
             {
-                int id = (int)(item.Tag);
-                DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
-                if(downloadViewModel != null && downloadViewModel.DownloadSettingsPage != null)
-                {
-                    downloadViewModel.DownloadSettingsPage = new DownloadSettingsView(downloadViewModel);
-                    DialogManager.ShowDialog("Download Settings", downloadViewModel.DownloadSettingsPage, DialogMode.InApp);
-                }
+                downloadViewModel.DownloadSettingsPage = new DownloadSettingsView(downloadViewModel);
+                DialogManager.ShowDialog("Download Settings", downloadViewModel.DownloadSettingsPage, DialogMode.InApp);
             }
         }
 
         private void startLabelContext_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
-            {
-                int id = (int)(item.Tag);
-                DownloadViewModel? viewModel = DownloadManager.GetDownloadViewModel(id);
-                if (viewModel != null)
-                    DownloadManager.SetStart(viewModel);
-            }
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+                DownloadManager.SetStart(viewModel);
         }
 
         private void pauseLabelContext_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
-            {
-                int id = (int)(item.Tag);
-                DownloadViewModel? viewModel = DownloadManager.GetDownloadViewModel(id);
-                if (viewModel != null)
-                    DownloadManager.SetStop(viewModel);
-            }
+            DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
+            if (viewModel != null)
+                DownloadManager.SetStop(viewModel);
         }
 
         private async void StartContainer_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -340,20 +507,19 @@ namespace HyperDownloadManager.Views
 
             if (!isItemClicked)
             {
-                foreach (var download in downloadscontainer.Items)
-                {
-                    if (download is DownloadViewModel)
-                    {
-                        ((DownloadViewModel)download).Selected = false;
-                    }
-                }
+                ClearSelection();
             }
         }
 
         private void stateButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            ToggleSelectedDownloadState();
+        }
+
+        private void ToggleSelectedDownloadState()
+        {
             DownloadViewModel? viewModel = DownloadManager.GetDownloadViewModel(selected_id);
-            if(viewModel != null)
+            if (viewModel != null)
             {
                 if (viewModel.CurrentState == DownloadState.Completed)
                 {
@@ -396,7 +562,7 @@ namespace HyperDownloadManager.Views
             ApplySearchAndFilter();
         }
 
-        private void FilterButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void FilterButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             if (AllFilter.Visibility == Visibility.Visible)
                 Filter_MouseLeftButtonDown(AllFilter, e);
@@ -406,6 +572,266 @@ namespace HyperDownloadManager.Views
                 Filter_MouseLeftButtonDown(PausedFilter, e);
             else
                 Filter_MouseLeftButtonDown(CompletedFilter, e);
+        }
+
+        private void ShortcutsHint_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            GlobalSupervisor.MainWindow?.ShowShortcutsDialog();
+        }
+
+        public void CycleContainerCircular()
+        {
+            int count = ContainerManager.Containers.Count;
+            if (count == 0)
+                return;
+
+            int currentIndex = ContainerManager.CurrentContainer != null
+                ? ContainerManager.Containers.IndexOf(ContainerManager.CurrentContainer)
+                : ContainerCombo.SelectedIndex;
+
+            int nextIndex = KeyboardHelper.GetNextCircularIndex(currentIndex, count);
+            if (nextIndex >= 0 && nextIndex < count)
+            {
+                SelectContainer(ContainerManager.Containers[nextIndex]);
+            }
+        }
+
+        private void NavigateSelection(int delta, bool toStart = false, bool toEnd = false)
+        {
+            List<DownloadViewModel> visible = GetVisibleDownloads();
+            if (visible.Count == 0)
+                return;
+
+            int currentIndex = selected_id != 0
+                ? visible.FindIndex(d => d.Id == selected_id)
+                : -1;
+
+            int targetIndex = toStart
+                ? 0
+                : toEnd
+                    ? visible.Count - 1
+                    : KeyboardHelper.GetNextListIndex(currentIndex, visible.Count, delta);
+
+            if (targetIndex >= 0 && targetIndex < visible.Count)
+            {
+                SelectDownloadRow(visible[targetIndex], scrollIntoView: true);
+                FocusDownloadList();
+            }
+        }
+
+        private bool TryOpenNewDownloadFromClipboard()
+        {
+            try
+            {
+                if (!Clipboard.ContainsText())
+                    return false;
+
+                string rawText = Clipboard.GetText();
+                if (!KeyboardHelper.TryExtractUrl(rawText, out string? url) || string.IsNullOrWhiteSpace(url))
+                    return false;
+
+                ContainerViewModel? targetContainer = ContainerManager.CurrentContainer;
+                if (targetContainer == null)
+                    return false;
+
+                DialogManager.ShowDialog("New Download", new NewDownloadDialog(url, targetContainer));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Failed to read clipboard URL: {ex.Message}");
+                return false;
+            }
+        }
+
+        public void HandleKeyDown(KeyEventArgs e)
+        {
+            if (ContainerCombo.IsDropDownOpen || KeyboardHelper.IsOpenDropDownOrMenu())
+                return;
+
+            ModifierKeys modifiers = Keyboard.Modifiers;
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.N)
+            {
+                DialogManager.ShowDialog("New Download", new NewDownloadDialog());
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.N)
+            {
+                DialogManager.ShowDialog("", new NewContainerDialog());
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.F)
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.F)
+            {
+                FilterButton_MouseLeftButtonDown(FilterButton, null);
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.C)
+            {
+                if (KeyboardHelper.HasSelectedTextInFocusedInput())
+                    return;
+
+                CycleContainerCircular();
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.V)
+            {
+                if (KeyboardHelper.IsTextInputFocused())
+                    return;
+
+                TryOpenNewDownloadFromClipboard();
+                e.Handled = true;
+                return;
+            }
+
+            if (SearchBox.IsKeyboardFocusWithin)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    if (!string.IsNullOrEmpty(SearchBox.Text))
+                        SearchBox.Text = string.Empty;
+                    else
+                        FocusDownloadList();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.Down)
+                {
+                    NavigateSelection(+1, toStart: GetSelectedDownload() == null);
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.Enter && GetVisibleDownloads().Count > 0)
+                {
+                    if (GetSelectedDownload() == null)
+                        NavigateSelection(0, toStart: true);
+                    else
+                        FocusDownloadList();
+                    e.Handled = true;
+                    return;
+                }
+
+                return;
+            }
+
+            if (KeyboardHelper.IsTextInputFocused())
+                return;
+
+            DownloadViewModel? selected = GetSelectedDownload();
+
+            if (modifiers == ModifierKeys.Control && selected != null)
+            {
+                switch (e.Key)
+                {
+                    case Key.U:
+                        if (!string.IsNullOrWhiteSpace(selected.CurrentUrl))
+                        {
+                            Clipboard.SetText(selected.CurrentUrl);
+                            LogManager.Log(MessageLevel.Info, LogSection.Download, $"Copied URL for: {selected.DownloadName}");
+                        }
+                        e.Handled = true;
+                        return;
+                    case Key.I:
+                        DialogManager.ShowDialog("Download Info", new DownloadInfoDialog(selected), DialogMode.InApp);
+                        e.Handled = true;
+                        return;
+                    case Key.O:
+                        if (selected.IsCompleted && !IOUtility.ShowInFolder(selected.FileSavePath, selected.CurrentSaveFileDirectory))
+                        {
+                            _ = DialogManager.ShowMessageBox(
+                                "The destination file or folder could not be found.",
+                                MessageLevel.Warning,
+                                ButtonOrder.OK,
+                                false);
+                        }
+                        e.Handled = true;
+                        return;
+                    case Key.E:
+                        if (!selected.IsCompleted && selected.DownloadSettingsPage != null)
+                        {
+                            selected.DownloadSettingsPage = new DownloadSettingsView(selected);
+                            DialogManager.ShowDialog("Download Settings", selected.DownloadSettingsPage, DialogMode.InApp);
+                        }
+                        e.Handled = true;
+                        return;
+                }
+            }
+
+            if (modifiers == ModifierKeys.Alt && e.SystemKey == Key.Enter && selected != null)
+            {
+                DialogManager.ShowDialog("Download Info", new DownloadInfoDialog(selected), DialogMode.InApp);
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers != ModifierKeys.None)
+                return;
+
+            switch (e.Key)
+            {
+                case Key.Up:
+                    NavigateSelection(-1);
+                    e.Handled = true;
+                    break;
+                case Key.Down:
+                    NavigateSelection(+1);
+                    e.Handled = true;
+                    break;
+                case Key.Home:
+                    NavigateSelection(0, toStart: true);
+                    e.Handled = true;
+                    break;
+                case Key.End:
+                    NavigateSelection(0, toEnd: true);
+                    e.Handled = true;
+                    break;
+                case Key.Enter:
+                    if (!KeyboardHelper.IsInteractiveControlFocused() && selected != null)
+                    {
+                        _ = ActivateDownloadAsync(selected);
+                        e.Handled = true;
+                    }
+                    break;
+                case Key.Space:
+                    if (!KeyboardHelper.IsInteractiveControlFocused() && selected != null)
+                    {
+                        ToggleSelectedDownloadState();
+                        e.Handled = true;
+                    }
+                    break;
+                case Key.Delete:
+                    if (selected != null)
+                    {
+                        _ = DeleteSelectedDownloadAsync();
+                        e.Handled = true;
+                    }
+                    break;
+                case Key.Escape:
+                    if (selected != null)
+                    {
+                        ClearSelection();
+                        e.Handled = true;
+                    }
+                    break;
+            }
         }
 
         private void ApplySearchAndFilter()

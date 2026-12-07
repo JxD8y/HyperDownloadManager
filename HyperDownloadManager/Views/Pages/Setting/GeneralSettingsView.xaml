@@ -17,6 +17,17 @@
             <StackPanel>
                 <ToggleButton x:Name="showlogcheck" IsChecked="{Binding LogInMain, Mode=OneWay}" Content="Show Log Messages in Status Bar" Margin="0,0,0,10"/>
                 <ToggleButton x:Name="usechartcheck" IsChecked="{Binding UseChart, Mode=OneWay}" Content="Show Live Speed Charts" Margin="0,0,0,10"/>
+                <Grid Margin="0,0,0,10">
+                    <TextBlock Text="Speed Chart Time Window" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="ChartWindowCombo" Width="110" HorizontalAlignment="Right" SelectionChanged="ChartWindowCombo_SelectionChanged">
+                        <ComboBoxItem Content="5s" Tag="5"/>
+                        <ComboBoxItem Content="10s" Tag="10"/>
+                        <ComboBoxItem Content="15s" Tag="15"/>
+                        <ComboBoxItem Content="20s" Tag="20"/>
+                        <ComboBoxItem Content="30s" Tag="30"/>
+                        <ComboBoxItem Content="60s" Tag="60"/>
+                    </ComboBox>
+                </Grid>
                 <ToggleButton x:Name="shownotificationcheck" IsChecked="{Binding NotifyOnState, Mode=OneWay}" Content="Pause/Resume on Network Change" Margin="0,0,0,10"/>
                 <ToggleButton x:Name="topmostcheck" IsChecked="{Binding TopMost, Mode=OneWay}" Content="Always on Top (requires restart)">
                     <ToggleButton.ToolTip>

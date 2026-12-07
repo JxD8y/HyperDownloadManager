@@ -278,5 +278,15 @@ namespace HyperDownloadManager.Views.Pages.Download
         {
             GlobalSupervisor.MainWindow?.CloseDialog();
         }
+
+        private void Page_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control &&
+                e.Key == System.Windows.Input.Key.S)
+            {
+                SaveButton_Click(this, new RoutedEventArgs());
+                e.Handled = true;
+            }
+        }
     }
 }

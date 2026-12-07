@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Input;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
 using HyperDownloadManager.Log;
 using HyperDownloadManager.Utils;
@@ -49,6 +50,11 @@ namespace HyperDownloadManager
             {
                 LogManager.Log(MessageLevel.Warning, LogSection.Download, ex.Message, true);
             }
+        }
+
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            this.model.DetailPage?.HandleKeyDown(e);
         }
     }
 }

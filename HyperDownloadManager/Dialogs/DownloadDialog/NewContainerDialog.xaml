@@ -8,6 +8,8 @@
       xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
       xmlns:HDMControls="clr-namespace:HyperDownloadManager.Styles.Controls.CustomControls"
       Width="520" MaxHeight="560"
+      Loaded="Page_Loaded"
+      PreviewKeyDown="Page_PreviewKeyDown"
       mc:Ignorable="d"
       Title="NewContainer" Background="Transparent">
 
@@ -27,7 +29,7 @@
                     </Border>
                     <TextBlock Text="New Container" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close">
+                <Label Style="{DynamicResource ButtonicLabel}" HorizontalAlignment="Right" MouseLeftButtonDown="CloseButton_Click" ToolTip="Close (Esc)">
                     <xico:PackIconMaterial Kind="Close" Width="16" Height="16" Foreground="{DynamicResource MutedForegroundBrush}"/>
                 </Label>
             </Grid>
@@ -193,10 +195,14 @@
                         Background="{DynamicResource PrimaryBrush}"
                         CornerRadius="8"
                         Padding="14,7"
-                        Cursor="Hand">
+                        Cursor="Hand"
+                        ToolTip="Create Container (Ctrl+Enter)">
                     <StackPanel Orientation="Horizontal">
                         <xico:PackIconMaterial Kind="Plus" Width="15" Height="15" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="Create Container" FontSize="13" FontWeight="SemiBold" Foreground="White"/>
+                        <TextBlock Text="Create Container" FontSize="13" FontWeight="SemiBold" Foreground="White" Margin="0,0,8,0"/>
+                        <Border Style="{StaticResource KbdHintAccentBorder}">
+                            <TextBlock Style="{StaticResource KbdHintAccentText}" Text="Ctrl+Enter"/>
+                        </Border>
                     </StackPanel>
                 </Border>
             </Border>

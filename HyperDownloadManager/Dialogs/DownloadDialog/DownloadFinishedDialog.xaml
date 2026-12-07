@@ -3,69 +3,212 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-      xmlns:local="clr-namespace:HyperDownloadManager.Dialogs.DownloadDialog"
       xmlns:xico="http://metro.mahapps.com/winfx/xaml/iconpacks"
       xmlns:HDMControls="clr-namespace:HyperDownloadManager.Styles.Controls.CustomControls"
       mc:Ignorable="d"
-      Width="500" MaxWidth="520" MaxHeight="310"
-      Title="DownloadFinishDialog" Background="{DynamicResource BackgroundBrush}">
+      Width="520" MaxWidth="540" MaxHeight="520"
+      PreviewKeyDown="Page_PreviewKeyDown"
+      Title="DownloadFinishDialog"
+      Background="{DynamicResource BackgroundBrush}">
 
-    <Border Padding="16" Background="{DynamicResource BackgroundBrush}">
+    <Border Padding="18" Background="{DynamicResource BackgroundBrush}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- File Header Card -->
-            <Border Grid.Row="0" CornerRadius="10" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,0,0,12">
+            <!-- Hero Completion Card -->
+            <Border Grid.Row="0"
+                    CornerRadius="12"
+                    Background="{DynamicResource BoxBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    Padding="14"
+                    Margin="0,0,0,12">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Width="44" Height="44" CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,12,0">
-                        <Image x:Name="FileIcon" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                            <xico:PackIconMaterial Kind="CheckCircle" Width="14" Height="14" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Download Complete" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Status Banner Row -->
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Border CornerRadius="6"
+                                Background="{DynamicResource SuccessSoftBrush}"
+                                Padding="8,4"
+                                HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <xico:PackIconMaterial Kind="CheckCircle"
+                                                       Width="14"
+                                                       Height="14"
+                                                       Foreground="{DynamicResource SuccessBrush}"
+                                                       Margin="0,0,6,0"
+                                                       VerticalAlignment="Center"/>
+                                <TextBlock Text="DOWNLOAD COMPLETE"
+                                           FontSize="10.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource SuccessBrush}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border CornerRadius="7"
+                                Background="{DynamicResource SecondaryBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                Padding="10,4"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="FileSize"
+                                           Text="0.00"
+                                           FontFamily="{DynamicResource MonoFont}"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock x:Name="filesizeunit"
+                                           Text="B"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                           Margin="4,0,0,0"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- File Identity Row -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0"
+                                Width="46"
+                                Height="46"
+                                CornerRadius="10"
+                                Background="{DynamicResource SecondaryBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                Margin="0,0,12,0">
+                            <Image x:Name="FileIcon"
+                                   Width="28"
+                                   Height="28"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="FileName"
+                                       Text="-"
+                                       FontSize="14.5"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,0,2"/>
+                            <TextBlock x:Name="SaveDirSummaryText"
+                                       Text=""
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource MutedForegroundBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
-                        <Label x:Name="FileName" Content="-" Padding="0" FontSize="14" FontWeight="SemiBold"/>
-                    </StackPanel>
-                    <Border Grid.Column="2" CornerRadius="8" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,5" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <Label x:Name="FileSize" Padding="0" FontFamily="{DynamicResource MonoFont}" FontSize="12.5" FontWeight="SemiBold"/>
-                            <Label Content="-" x:Name="filesizeunit" Padding="0" Margin="3,0,0,0" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                        </StackPanel>
-                    </Border>
+                    </Grid>
                 </Grid>
             </Border>
 
-            <!-- URL & Path -->
-            <StackPanel Grid.Row="1" Orientation="Vertical" Margin="0,0,0,14">
-                <HDMControls:LabelTextBox HelperContent="Source URL" IsReadOnly="True" x:Name="Url" Margin="0,0,0,10"/>
+            <!-- Transfer Summary Strip -->
+            <Grid Grid.Row="1" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" CornerRadius="9" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                            <xico:PackIconMaterial Kind="ServerNetwork" Width="11" Height="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="SERVER HOST" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ServerHostText" Text="-" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="2" CornerRadius="9" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                            <xico:PackIconMaterial Kind="AvTimer" Width="12" Height="12" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="ELAPSED TIME" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ElapsedTimeText" Text="00:00" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="4" CornerRadius="9" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                            <xico:PackIconMaterial Kind="Speedometer" Width="12" Height="12" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="AVG SPEED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="AvgSpeedText" Text="-" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- URL & Saved Path -->
+            <StackPanel Grid.Row="2" Orientation="Vertical" Margin="0,0,0,16">
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <HDMControls:LabelTextBox Grid.Column="0" HelperContent="Source URL" IsReadOnly="True" x:Name="Url"/>
+                    <Button Grid.Column="1"
+                            x:Name="CopyUrlBtn"
+                            Click="CopyUrlBtn_Click"
+                            Margin="8,18,0,0"
+                            Height="34"
+                            Padding="10,0"
+                            ToolTip="Copy URL to Clipboard">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <xico:PackIconMaterial Kind="ContentCopy" Width="14" Height="14" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CopyUrlLabel" Text="Copy" FontSize="12" Margin="5,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
                 <HDMControls:LabelTextBox HelperContent="Saved To" IsReadOnly="True" x:Name="path"/>
             </StackPanel>
 
-            <!-- Actions -->
-            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="openFolder" Click="openFolder_Click" Margin="0,0,8,0">
-                    <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
-                        <xico:PackIconMaterial Kind="FolderOpenOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="Open Folder"/>
+            <!-- Action Footer -->
+            <Grid Grid.Row="3">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button x:Name="openFolder" Click="openFolder_Click" Margin="0,0,8,0">
+                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
+                            <xico:PackIconMaterial Kind="FolderOpenOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Open Folder"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="openFile" Style="{DynamicResource PrimaryButton}" Click="openFile_Click">
+                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
+                            <xico:PackIconMaterial Kind="FileOutline" Width="15" Height="15" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Open File" Foreground="White"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <Button x:Name="CloseBtn" Click="CloseBtn_Click" HorizontalAlignment="Right" MinWidth="84" ToolTip="Close (Esc)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Close" Margin="0,0,6,0"/>
+                        <Border Style="{StaticResource KbdHintBorder}">
+                            <TextBlock Style="{StaticResource KbdHintText}" Text="Esc"/>
+                        </Border>
                     </StackPanel>
                 </Button>
-                <Button x:Name="openFile" Style="{DynamicResource PrimaryButton}" Click="openFile_Click">
-                    <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
-                        <xico:PackIconMaterial Kind="FileOutline" Width="15" Height="15" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="Open File" Foreground="White"/>
-                    </StackPanel>
-                </Button>
-            </StackPanel>
+            </Grid>
         </Grid>
     </Border>
 </Page>

@@ -168,12 +168,60 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         {
             if (e.Key == Key.Enter)
             {
-                if (!this.linkMultimode)
+                e.Handled = true;
+                if (!this.linkMultimode && !catching)
                 {
-                    if (remoteInfo != null && !catching)
-                    {
-                        AddDownloadLabel_MouseLeftButtonDown(this, null);
-                    }
+                    AddDownloadLabel_MouseLeftButtonDown(this, null);
+                }
+            }
+        }
+
+        private void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!linkMultimode)
+                {
+                    Link.textbox.Focus();
+                    Link.textbox.SelectAll();
+                }
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (KeyboardHelper.IsOpenDropDownOrMenu())
+                return;
+
+            ModifierKeys modifiers = Keyboard.Modifiers;
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.Enter)
+            {
+                AddDownloadLabel_MouseLeftButtonDown(this, null);
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.M)
+            {
+                multiLinkMode_MouseLeftButtonDown(this, null);
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.E)
+            {
+                expandSettings_MouseLeftButtonDown(this, null);
+                e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.None && e.Key == Key.Delete && linkMultimode && multiDataDownloadGrid.IsKeyboardFocusWithin)
+            {
+                if (multiDataDownloadGrid.SelectedItem is DownloadUriInfo info && MultiDownloadList.Contains(info))
+                {
+                    MultiDownloadList.Remove(info);
+                    e.Handled = true;
                 }
             }
         }
@@ -311,7 +359,7 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             }
         }
         bool expanded = false;
-        private void expandSettings_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void expandSettings_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             if (!expanded)
             {
@@ -328,7 +376,7 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 ContentScrollViewer.ScrollToTop();
             }
         }
-        private void multiLinkMode_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void multiLinkMode_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             if (!linkMultimode)
             {
@@ -354,7 +402,7 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         }
         #endregion
 
-        private void AddDownloadLabel_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void AddDownloadLabel_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             try
             {
