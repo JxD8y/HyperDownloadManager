@@ -39,6 +39,8 @@
     <Color x:Key="DangerSoftColor">#22EF4444</Color>
     <Color x:Key="InfoColor">#3B82F6</Color>
     <Color x:Key="InfoSoftColor">#223B82F6</Color>
+    <Color x:Key="MergeColor">#A855F7</Color>
+    <Color x:Key="MergeSoftColor">#22A855F7</Color>
 
     <!-- Shared Semantic Brushes -->
     <SolidColorBrush x:Shared="False" x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
@@ -52,6 +54,8 @@
     <SolidColorBrush x:Shared="False" x:Key="DangerSoftBrush" Color="{StaticResource DangerSoftColor}"/>
     <SolidColorBrush x:Shared="False" x:Key="InfoBrush" Color="{StaticResource InfoColor}"/>
     <SolidColorBrush x:Shared="False" x:Key="InfoSoftBrush" Color="{StaticResource InfoSoftColor}"/>
+    <SolidColorBrush x:Shared="False" x:Key="MergeBrush" Color="{StaticResource MergeColor}"/>
+    <SolidColorBrush x:Shared="False" x:Key="MergeSoftBrush" Color="{StaticResource MergeSoftColor}"/>
     <SolidColorBrush x:Shared="False" x:Key="VerifyBrush" Color="{StaticResource VColor}"/>
 
     <!-- Default Active Theme Fallbacks (Overridden by DarkTheme.xaml / LightTheme.xaml) -->

@@ -512,35 +512,30 @@
                                                         <Ellipse.Style>
                                                             <Style TargetType="Ellipse">
                                                                 <Style.Triggers>
-                                                                    <MultiDataTrigger>
-                                                                        <MultiDataTrigger.Conditions>
-                                                                            <Condition Binding="{Binding CurrentState}" Value="{x:Static ViewModels:DownloadState.Downloading}"/>
-                                                                        </MultiDataTrigger.Conditions>
-                                                                        <MultiDataTrigger.EnterActions>
-                                                                            <BeginStoryboard x:Name="BlinkingStoryBoard">
+                                                                    <DataTrigger Binding="{Binding CurrentState}" Value="{x:Static ViewModels:DownloadState.Downloading}">
+                                                                        <DataTrigger.EnterActions>
+                                                                            <BeginStoryboard x:Name="BlinkingDownloadingStoryBoard">
                                                                                 <Storyboard FillBehavior="Stop" RepeatBehavior="Forever" AutoReverse="True">
                                                                                     <DoubleAnimation From="1" To="0.2" Duration="0:0:0.5" Storyboard.TargetProperty="Opacity"/>
                                                                                 </Storyboard>
                                                                             </BeginStoryboard>
-                                                                        </MultiDataTrigger.EnterActions>
-                                                                        <MultiDataTrigger.ExitActions>
-                                                                            <StopStoryboard BeginStoryboardName="BlinkingStoryBoard"/>
-                                                                        </MultiDataTrigger.ExitActions>
-                                                                    </MultiDataTrigger>
-                                                                    <MultiDataTrigger>
-                                                                        <MultiDataTrigger.Conditions>
-                                                                            <Condition Binding="{Binding CurrentState}" Value="{x:Static ViewModels:DownloadState.Error}"/>
-                                                                            <Condition Binding="{Binding CurrentState}" Value="{x:Static ViewModels:DownloadState.Paused}"/>
-                                                                            <Condition Binding="{Binding CurrentState}" Value="{x:Static ViewModels:DownloadState.Completed}"/>
-                                                                        </MultiDataTrigger.Conditions>
-                                                                        <MultiDataTrigger.EnterActions>
-                                                                            <BeginStoryboard>
-                                                                                <Storyboard>
-                                                                                    <DoubleAnimation From="0" To="1" Duration="0:0:0.1" Storyboard.TargetProperty="Opacity"/>
+                                                                        </DataTrigger.EnterActions>
+                                                                        <DataTrigger.ExitActions>
+                                                                            <StopStoryboard BeginStoryboardName="BlinkingDownloadingStoryBoard"/>
+                                                                        </DataTrigger.ExitActions>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding CurrentState}" Value="{x:Static ViewModels:DownloadState.MergingSections}">
+                                                                        <DataTrigger.EnterActions>
+                                                                            <BeginStoryboard x:Name="BlinkingMergingStoryBoard">
+                                                                                <Storyboard FillBehavior="Stop" RepeatBehavior="Forever" AutoReverse="True">
+                                                                                    <DoubleAnimation From="1" To="0.2" Duration="0:0:0.45" Storyboard.TargetProperty="Opacity"/>
                                                                                 </Storyboard>
                                                                             </BeginStoryboard>
-                                                                        </MultiDataTrigger.EnterActions>
-                                                                    </MultiDataTrigger>
+                                                                        </DataTrigger.EnterActions>
+                                                                        <DataTrigger.ExitActions>
+                                                                            <StopStoryboard BeginStoryboardName="BlinkingMergingStoryBoard"/>
+                                                                        </DataTrigger.ExitActions>
+                                                                    </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
                                                         </Ellipse.Style>
@@ -729,36 +724,15 @@
 
                                                 <MenuItem x:Name="viewDetailsContext"
                                                           Tag="{Binding Id}"
+                                                          InputGestureText="Enter"
+                                                          Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
                                                           Click="viewDetailsContext_Click"
                                                           AutomationProperties.Name="View Details"
                                                           ToolTip="Open live speed chart and thread breakdown">
-                                                    <MenuItem.Style>
-                                                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsCompleted}" Value="False">
-                                                                    <Setter Property="InputGestureText" Value="Enter"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </MenuItem.Style>
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
                                                             <xico:PackIconMaterial Kind="ChartAreaspline" Width="15" Height="15" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
                                                             <AccessText Text="View _Details"/>
-                                                        </StackPanel>
-                                                    </MenuItem.Header>
-                                                </MenuItem>
-
-                                                <MenuItem x:Name="showInFolderActiveContext"
-                                                          Tag="{Binding Id}"
-                                                          InputGestureText="Ctrl+O"
-                                                          Visibility="{Binding IsCompleted, Converter={StaticResource BooltoReverseVisiblity}}"
-                                                          Click="showInFolderContext_Click"
-                                                          AutomationProperties.Name="Open Destination Folder">
-                                                    <MenuItem.Header>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <xico:PackIconMaterial Kind="FolderOpenOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,9,0" VerticalAlignment="Center"/>
-                                                            <AccessText Text="Show in _Folder"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>

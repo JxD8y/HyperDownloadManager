@@ -390,6 +390,7 @@ namespace HyperDownloadManager.ViewModels.Download
                     snapshot.All(s => s.IsCompleted))
                 {
                     this.isWorking = true;
+                    this.model.CurrentPercent = 0f;
                     DownloadManager.SetState(this.model, DownloadState.MergingSections);
                     activeWorkersTask = Task.Run(() => FinalizeAndMergeAsync());
                     return;
@@ -961,10 +962,14 @@ namespace HyperDownloadManager.ViewModels.Download
                 this.model.CurrentSpeed = new UnitValue(0);
                 this.model.RemainingTime = TimeSpan.Zero;
                 this.isWorking = true;
+                this.model.CurrentPercent = 0f;
                 DownloadManager.SetState(this.model, DownloadState.MergingSections);
                 this.model.NotifySectionsChanged();
 
-                await Task.Run(() => IOCore.MergeSectionsAsync());
+                await Task.Run(() => IOCore.MergeSectionsAsync(onMergeProgress: pct =>
+                {
+                    this.model.CurrentPercent = pct;
+                }));
 
                 this.model.ClearSections();
                 this.isWorking = false;
@@ -988,6 +993,7 @@ namespace HyperDownloadManager.ViewModels.Download
             catch (Exception ex)
             {
                 this.isWorking = false;
+                IOCore.SyncSectionsFromDisk();
                 DownloadManager.SetState(this.model, DownloadState.Error);
                 AlertUser($"Error occurred while merging sections: {ex.Message}", MessageLevel.Error, true);
             }

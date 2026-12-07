@@ -49,7 +49,8 @@ namespace HyperDownloadManager.Views.Pages.Download
     {
         private const int DefaultChartWindowSeconds = 5;
         private const int MaxBufferedSamples = 125;
-        private const double ChartAnimationDurationMs = 920.0;
+        private const double ChartAnimationDurationMs = 1000.0;
+        private const double MinChartFrameIntervalMs = 32.0;
 
         public int Id { get; private set; }
         public bool IsSeparateWindowOpen;
@@ -79,6 +80,9 @@ namespace HyperDownloadManager.Views.Pages.Download
         private double currentAnimTime;
         private double currentAnimSpeedRaw;
         private double currentAnimYMax = 100.0;
+        private double prevSampleTimeForAnim;
+        private double prevSampleSpeedForAnim;
+        private double lastChartRenderMs = -MinChartFrameIntervalMs;
         private double activeDivisor = UnitConverter.KB;
         private string activeUnitLabel = "KB/s";
 
@@ -157,7 +161,8 @@ namespace HyperDownloadManager.Views.Pages.Download
         {
             if (e.PropertyName == nameof(DownloadViewModel.CurrentState) ||
                 e.PropertyName == nameof(DownloadViewModel.IsCompleted) ||
-                e.PropertyName == nameof(DownloadViewModel.FileSize))
+                e.PropertyName == nameof(DownloadViewModel.FileSize) ||
+                (e.PropertyName == nameof(DownloadViewModel.CurrentPercent) && model.CurrentState == DownloadState.MergingSections))
             {
                 QueueSectionsUiRefresh();
             }
@@ -199,26 +204,29 @@ namespace HyperDownloadManager.Views.Pages.Download
 
             if (model.IsCompleted)
             {
-                PartsSummaryText.Text = "• All sections merged";
+                PartsSummaryText.Text = "All sections merged";
             }
             else if (model.CurrentState == DownloadState.MergingSections)
             {
-                PartsSummaryText.Text = $"• Merging {sections.Count} sections...";
+                PartsSummaryText.Text = $"Merging {sections.Count} sections... ({model.CurrentPercent:0.0}%)";
             }
             else if (model.CurrentState == DownloadState.Repartitioning)
             {
-                PartsSummaryText.Text = "• Repartitioning sections...";
+                PartsSummaryText.Text = "Repartitioning sections...";
             }
             else if (sections.Count > 0)
             {
                 PartsSummaryText.Text = model.CurrentState == DownloadState.Downloading
-                    ? $"• {activeCount} active / {sections.Count} parts ({completedCount} done)"
-                    : $"• {sections.Count} parts ({completedCount} done)";
+                    ? $"{activeCount} active / {sections.Count} parts ({completedCount} done)"
+                    : $"{sections.Count} parts ({completedCount} done)";
             }
             else
             {
-                PartsSummaryText.Text = $"• {configuredThreads} thread(s)";
+                PartsSummaryText.Text = $"{configuredThreads} thread(s)";
             }
+
+            if (!isThreadsViewActive)
+                return;
 
             if (sections.Count == 0)
             {
@@ -237,7 +245,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             Brush primaryBrush = ResolveBrush("PrimaryBrush", Color.FromRgb(59, 130, 246));
             Brush successBrush = ResolveBrush("SuccessBrush", Color.FromRgb(16, 185, 129));
             Brush warningBrush = ResolveBrush("WarningBrush", Color.FromRgb(245, 158, 11));
-            Brush infoBrush = ResolveBrush("InfoBrush", Color.FromRgb(59, 130, 246));
+            Brush mergeBrush = ResolveBrush("MergeBrush", Color.FromRgb(168, 85, 247));
             Brush mutedBrush = ResolveBrush("MutedForegroundBrush", Color.FromRgb(148, 163, 184));
             Brush dangerBrush = ResolveBrush("DangerBrush", Color.FromRgb(239, 68, 68));
 
@@ -251,7 +259,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                     : (model.IsCompleted ? 100.0 : 0.0);
 
                 (string statusText, Brush statusBrush) = model.CurrentState == DownloadState.MergingSections
-                    ? ("Merging", infoBrush)
+                    ? ("Merging", mergeBrush)
                     : sec.IsCompleted
                         ? ("Completed", primaryBrush)
                         : sec.IsActive && model.CurrentState == DownloadState.Downloading
@@ -539,7 +547,11 @@ namespace HyperDownloadManager.Views.Pages.Download
             if (!GlobalSupervisor.GeneralSettingsViewModel.UseChart)
                 return;
 
-            speedChart.Dispatcher.Invoke(() =>
+            var dispatcher = speedChart.Dispatcher;
+            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                return;
+
+            dispatcher.BeginInvoke(() =>
             {
                 if (recentSamples.Count == 0)
                 {
@@ -584,10 +596,13 @@ namespace HyperDownloadManager.Views.Pages.Download
                 double prevSampleSec = recentSamples.Count >= 2 ? recentSamples[^2].TimeSeconds : 0.0;
                 double prevSampleSpeed = recentSamples.Count >= 2 ? recentSamples[^2].RawSpeed : 0.0;
 
-                animFromTime = prevSampleSec;
+                bool canContinueSmoothly = hasAnimatedFrame && currentAnimTime < currentSec && currentAnimTime >= prevSampleSec - 1.5;
+                animFromTime = canContinueSmoothly ? currentAnimTime : prevSampleSec;
                 animToTime = currentSec;
-                animFromSpeedRaw = prevSampleSpeed;
+                animFromSpeedRaw = canContinueSmoothly ? currentAnimSpeedRaw : prevSampleSpeed;
                 animToSpeedRaw = rawSpeed;
+                prevSampleTimeForAnim = prevSampleSec;
+                prevSampleSpeedForAnim = prevSampleSpeed;
                 animFromYMax = carriedYMax;
                 animToYMax = targetNiceMax;
                 activeDivisor = targetDivisor;
@@ -602,6 +617,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                     return;
                 }
 
+                lastChartRenderMs = -MinChartFrameIntervalMs;
                 chartAnimStopwatch.Restart();
                 StartChartAnimationLoop();
             });
@@ -686,11 +702,30 @@ namespace HyperDownloadManager.Views.Pages.Download
                 return;
             }
 
-            double u = Math.Clamp(chartAnimStopwatch.Elapsed.TotalMilliseconds / ChartAnimationDurationMs, 0.0, 1.0);
+            double elapsedMs = chartAnimStopwatch.Elapsed.TotalMilliseconds;
+            double u = Math.Clamp(elapsedMs / ChartAnimationDurationMs, 0.0, 1.0);
+            if (u < 1.0 && (elapsedMs - lastChartRenderMs) < MinChartFrameIntervalMs)
+                return;
+
+            lastChartRenderMs = elapsedMs;
             double ease = 1.0 - Math.Pow(1.0 - u, 3.0);
 
             currentAnimTime = animFromTime + (animToTime - animFromTime) * u;
-            currentAnimSpeedRaw = animFromSpeedRaw + (animToSpeedRaw - animFromSpeedRaw) * ease;
+            if (currentAnimTime < prevSampleTimeForAnim && prevSampleTimeForAnim > animFromTime)
+            {
+                double segU = Math.Clamp((currentAnimTime - animFromTime) / (prevSampleTimeForAnim - animFromTime), 0.0, 1.0);
+                currentAnimSpeedRaw = animFromSpeedRaw + (prevSampleSpeedForAnim - animFromSpeedRaw) * segU;
+            }
+            else
+            {
+                double segStartTime = Math.Max(animFromTime, prevSampleTimeForAnim);
+                double segStartSpeed = prevSampleTimeForAnim >= animFromTime ? prevSampleSpeedForAnim : animFromSpeedRaw;
+                double span = Math.Max(0.001, animToTime - segStartTime);
+                double segU = Math.Clamp((currentAnimTime - segStartTime) / span, 0.0, 1.0);
+                double segEase = 1.0 - Math.Pow(1.0 - segU, 3.0);
+                currentAnimSpeedRaw = segStartSpeed + (animToSpeedRaw - segStartSpeed) * segEase;
+            }
+
             currentAnimYMax = animFromYMax + (animToYMax - animFromYMax) * ease;
             hasAnimatedFrame = true;
 
@@ -716,7 +751,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             for (int i = 0; i < recentSamples.Count; i++)
             {
                 var sample = recentSamples[i];
-                if (sample.TimeSeconds >= animToTime)
+                if (sample.TimeSeconds >= headTime - 0.02)
                     break;
 
                 if (sample.TimeSeconds >= sampleCutoff)
@@ -736,14 +771,12 @@ namespace HyperDownloadManager.Views.Pages.Download
             xAxis.Minimum = windowStart;
             xAxis.Maximum = windowEnd;
             xAxis.MajorStep = ComputeXMajorStep(chartWindowSeconds);
-            xAxis.Reset();
 
             double safeYMax = Math.Max(1.0, yMax);
             yAxis.Minimum = 0;
             yAxis.Maximum = safeYMax;
             yAxis.MajorStep = ComputeNiceStepForMax(safeYMax);
             yAxis.Unit = unitLabel;
-            yAxis.Reset();
 
             Plot.InvalidatePlot(true);
         }

@@ -55,6 +55,7 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
             Brush successBrush = ResolveBrush("SuccessBrush", Color.FromRgb(16, 185, 129));
             Brush warningBrush = ResolveBrush("WarningBrush", Color.FromRgb(245, 158, 11));
             Brush infoBrush = ResolveBrush("InfoBrush", Color.FromRgb(59, 130, 246));
+            Brush mergeBrush = ResolveBrush("MergeBrush", Color.FromRgb(168, 85, 247));
             Brush verifyBrush = ResolveBrush("VerifyBrush", Color.FromRgb(139, 92, 246));
             Brush dangerBrush = ResolveBrush("DangerBrush", Color.FromRgb(239, 68, 68));
             Brush mutedBrush = ResolveBrush("MutedForegroundBrush", Color.FromRgb(148, 163, 184));
@@ -76,7 +77,7 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
                     }
                     else if (state == DownloadState.MergingSections)
                     {
-                        descriptors.Add((infoBrush, true, 1.0, $"Thread #{sec.Index + 1}: Merging"));
+                        descriptors.Add((mergeBrush, true, 1.0, $"Thread #{sec.Index + 1}: Merging"));
                     }
                     else if (state == DownloadState.Repartitioning || state == DownloadState.Verifying)
                     {

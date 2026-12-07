@@ -30,14 +30,31 @@
         </Style>
 
         <Style x:Key="MetricBoxBorder" TargetType="Border">
-            <Setter Property="Width" Value="136"/>
-            <Setter Property="Height" Value="76"/>
+            <Setter Property="MinHeight" Value="68"/>
             <Setter Property="CornerRadius" Value="9"/>
             <Setter Property="Background" Value="{DynamicResource SecondaryBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,8"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
+        </Style>
+
+        <Style x:Key="ProgressAccentForegroundStyle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CurrentState}" Value="MergingSections">
+                    <Setter Property="Foreground" Value="{DynamicResource MergeBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ProgressAccentLabelStyle" TargetType="Label" BasedOn="{StaticResource {x:Type Label}}">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CurrentState}" Value="MergingSections">
+                    <Setter Property="Foreground" Value="{DynamicResource MergeBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </Page.Resources>
 
@@ -258,17 +275,22 @@
                                                                  x:Name="MultiProgressBar"
                                                                  Height="14"/>
                             <Grid Grid.Row="1" Margin="0,7,0,0">
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding DownloadedSize.DataValue, Converter={StaticResource FloattoString}}" FontSize="12" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding DownloadedSize.DataUnit}" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="3,0,0,0"/>
-                                    <TextBlock Text=" of " FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    <TextBlock Text="{Binding FileSize.DataValue, Converter={StaticResource FloattoString}}" FontSize="12" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding FileSize.DataUnit}" FontSize="12" Foreground="{DynamicResource MutedForegroundBrush}" Margin="3,0,0,0"/>
-                                    <TextBlock x:Name="PartsSummaryText" Text="" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0"/>
-                                </StackPanel>
+                                <TextBlock x:Name="PartsSummaryText"
+                                           Text=""
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                           HorizontalAlignment="Left"
+                                           VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
-                                    <TextBlock Text="%" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                    <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}"
+                                               FontFamily="{DynamicResource MonoFont}"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               Style="{StaticResource ProgressAccentForegroundStyle}"/>
+                                    <TextBlock Text="%"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               Style="{StaticResource ProgressAccentForegroundStyle}"/>
                                 </StackPanel>
                             </Grid>
                         </Grid>
@@ -320,7 +342,7 @@
                                 <xico:PackIconMaterial Kind="Refresh" Width="15" Height="15" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                 <StackPanel>
                                     <TextBlock Text="Resume Support" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                                    <Label Content="{Binding ResumeSupport}" Foreground="{Binding Path=ResumeSupport, Converter={StaticResource BooltoBrush}}" Padding="0" FontSize="12.5" FontWeight="SemiBold"/>
+                                    <Label Content="{Binding ResumeSupport}" Foreground="{Binding Path=ResumeSupport, Converter={StaticResource BoolToStatusBrush}}" Padding="0" FontSize="12.5" FontWeight="SemiBold"/>
                                 </StackPanel>
                             </StackPanel>
                         </Grid>
@@ -336,7 +358,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- Session Metrics Card -->
-                <Border Grid.Row="0" Style="{DynamicResource CardBorder}" Padding="14,12" Margin="0,0,0,12" VerticalAlignment="Top">
+                <Border Grid.Row="0" Style="{DynamicResource CardBorder}" Padding="14,12" Margin="0,0,0,12">
                     <Grid x:Name="InfoPanel">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -350,19 +372,19 @@
                                    Foreground="{DynamicResource MutedForegroundBrush}"
                                    Margin="2,0,0,8"/>
 
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <Grid HorizontalAlignment="Center">
+                        <ScrollViewer x:Name="MetricsScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <Grid HorizontalAlignment="Stretch" MinHeight="{Binding ViewportHeight, ElementName=MetricsScrollViewer}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="8"/>
-                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
                                     <RowDefinition Height="8"/>
-                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
                                     <RowDefinition Height="8"/>
-                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
                                 </Grid.RowDefinitions>
 
                                 <!-- Tile 1: Speed -->
@@ -396,8 +418,8 @@
                                             <TextBlock Text="PROGRESS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}"/>
                                         </StackPanel>
                                         <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                                            <Label Content="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource PrimaryBrush}"/>
-                                            <Label Content="%" Padding="0" Margin="1,0,0,1" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Bottom"/>
+                                            <Label Content="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" Padding="0" FontFamily="{DynamicResource MonoFont}" FontWeight="Bold" FontSize="14" Style="{StaticResource ProgressAccentLabelStyle}"/>
+                                            <Label Content="%" Padding="0" Margin="1,0,0,1" FontSize="11" FontWeight="SemiBold" Style="{StaticResource ProgressAccentLabelStyle}" VerticalAlignment="Bottom"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>

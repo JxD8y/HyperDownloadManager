@@ -121,7 +121,7 @@
                 <Border Grid.Column="2" CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">
                     <StackPanel>
                         <TextBlock Text="RESUME SUPPORT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,0,2"/>
-                        <TextBlock Text="{Binding ResumeSupport}" Foreground="{Binding ResumeSupport, Converter={StaticResource BooltoBrush}}" FontSize="12" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding ResumeSupport}" Foreground="{Binding ResumeSupport, Converter={StaticResource BoolToStatusBrush}}" FontSize="12" FontWeight="SemiBold"/>
                     </StackPanel>
                 </Border>
 
@@ -136,7 +136,10 @@
             <!-- Action Buttons -->
             <Grid Grid.Row="3">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                    <Button x:Name="ShowInFolderBtn" Click="ShowInFolderBtn_Click" Margin="0,0,8,0">
+                    <Button x:Name="ShowInFolderBtn"
+                            Click="ShowInFolderBtn_Click"
+                            Margin="0,0,8,0"
+                            Visibility="{Binding IsCompleted, Converter={StaticResource BooltoVisiblity}}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <xico:PackIconMaterial Kind="FolderOpenOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
                             <TextBlock Text="Show in Folder"/>

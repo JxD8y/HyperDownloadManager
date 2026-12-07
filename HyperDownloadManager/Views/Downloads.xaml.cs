@@ -754,7 +754,7 @@ namespace HyperDownloadManager.Views
                         e.Handled = true;
                         return;
                     case Key.O:
-                        if (!IOUtility.ShowInFolder(selected.FileSavePath, selected.CurrentSaveFileDirectory))
+                        if (selected.IsCompleted && !IOUtility.ShowInFolder(selected.FileSavePath, selected.CurrentSaveFileDirectory))
                         {
                             _ = DialogManager.ShowMessageBox(
                                 "The destination file or folder could not be found.",

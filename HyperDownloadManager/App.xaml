@@ -27,6 +27,7 @@
             <System:Double x:Key="Width">780</System:Double>
 
             <converters:BooltoBrush x:Key="BooltoBrush"/>
+            <converters:BoolToStatusBrush x:Key="BoolToStatusBrush"/>
             <converters:LongTostring x:Key="LongtoString"/>
             <converters:SizeUnittoString x:Key="SizeUnittoString"/>
             <converters:BooltoReverseVisiblity x:Key="BooltoReverseVisiblity"/>
