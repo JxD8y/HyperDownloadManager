@@ -19,7 +19,7 @@
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
@@ -65,7 +65,12 @@
             </Border>
 
             <!-- Content -->
-            <StackPanel Orientation="Vertical" Grid.Row="1">
+            <ScrollViewer x:Name="ContentScrollViewer"
+                          Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          CanContentScroll="False">
+                <StackPanel Orientation="Vertical" Margin="0,0,2,0">
                 <!-- Detected File Preview Bar -->
                 <Border Visibility="{Binding ElementName=multiDownloadGrid, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"
                         x:Name="topinfostack"
@@ -297,6 +302,12 @@
                             <HDMControls:LabelTextBox Width="220" x:Name="containername" HelperContent="New Container Name" Visibility="{Binding ElementName=ContainersCombo, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"/>
                         </StackPanel>
 
+                        <!-- Optional Referer -->
+                        <HDMControls:LabelTextBox Margin="0,0,0,10"
+                                                  HelperContent="Referer URL (optional)"
+                                                  TextBoxBase.TextChanged="RefererBox_TextChanged"
+                                                  x:Name="RefererBox"/>
+
                         <!-- Schedule -->
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -319,7 +330,8 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-            </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- Footer -->
             <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,6,0,0">

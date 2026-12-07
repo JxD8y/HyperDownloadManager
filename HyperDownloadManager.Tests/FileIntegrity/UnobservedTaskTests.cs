@@ -75,6 +75,48 @@ namespace HyperDownloadManager.Tests.FileIntegrity
         }
 
         [Fact]
+        public async Task IdleConnectivityAndGetUrlInfo_DoNotEmitUnobservedTaskException()
+        {
+            using var v6Listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+            v6Listener.Start();
+            int port = ((IPEndPoint)v6Listener.LocalEndpoint).Port;
+
+            var exs = await CaptureUnobservedAsync(async () =>
+            {
+                await Task.Run(() =>
+                {
+                    _ = NetworkUtility.GetServerPing("localhost", 1);
+                    _ = NetworkUtility.GetServerPing("localhost", port);
+                    _ = NetworkUtility.GetServerPing("192.0.2.1", 443);
+
+                    foreach (int t in new[] { 1, 10, 50, 100, 200 })
+                    {
+                        try
+                        {
+                            using var tcp = new TcpClient();
+                            using var cts = new CancellationTokenSource(t);
+                            tcp.ConnectAsync("192.0.2.1", 443, cts.Token).AsTask().GetAwaiter().GetResult();
+                        }
+                        catch { }
+                    }
+                });
+
+                await using var srv = new FaultInjectingHttpServer(2 * 1024 * 1024);
+                srv.Mode = ServerFaultMode.IgnoreRangeWithHttp200;
+                srv.SupportRangeOnHead = false;
+                _ = await HttpDownloadCore.GetUrlInfo(new Uri(srv.FileUrl), new ConfigViewModel());
+
+                GlobalSupervisor.GeneralSettingsViewModel.NotifyOnState = true;
+                NetworkUtility.StartNetworkConnectivityObservation();
+                await Task.Delay(500);
+                NetworkUtility.StopNetworkConnectivityObservation();
+            });
+
+            v6Listener.Stop();
+            Assert.Empty(exs);
+        }
+
+        [Fact]
         public async Task HttpDownloadCore_RecycleAndCancelMidStream_DoesNotEmitUnobservedTaskException()
         {
             await using var server = new FaultInjectingHttpServer(512 * 1024);

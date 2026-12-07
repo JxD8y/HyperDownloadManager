@@ -13,7 +13,9 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         public static List<string> Headers = new List<string>();
         public static List<string> NecessaryHeaders = new List<string>()
         {
-            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept: */*",
+            "Accept-Language: en-US,en;q=0.9"
         };
         public static event EventHandler<long>? OnDataTransmitted;
         public static IDownloadCore? CreateDownloadCore(ConfigViewModel? viewModel, DownloadType downloadType)
@@ -112,6 +114,21 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 headers.Add(deduped[key]);
             }
             return headers;
+        }
+
+        public static string MergeHeaders(string? baseHeaders, string? overrideHeaders)
+        {
+            var combined = new List<string>();
+            foreach (string? source in new[] { baseHeaders, overrideHeaders })
+            {
+                if (string.IsNullOrWhiteSpace(source))
+                    continue;
+
+                combined.AddRange(source.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+
+            RemoveDuplicateHeaders(combined);
+            return string.Join("\n", combined);
         }
         public static IEnumerable<T> GetIEnumerable<T>(T data)
         {

@@ -30,7 +30,8 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         long BytesWritten,
         string? ErrorMessage = null,
         SectionDownloadFailureKind FailureKind = SectionDownloadFailureKind.None,
-        HttpStatusCode? HttpStatusCode = null);
+        HttpStatusCode? HttpStatusCode = null,
+        bool IsUnexpectedHtmlPage = false);
 
     public interface IDownloadCore
     {

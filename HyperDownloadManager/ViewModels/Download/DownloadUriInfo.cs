@@ -22,6 +22,7 @@ namespace HyperDownloadManager.ViewModels.Download
         public string? ETag { get; set; }
         public DateTimeOffset? LastModified { get; set; }
         public bool HasKnownSize { get; set; }
+        public string? ResolvedHeaders { get; set; }
         public DownloadUriInfo() { }
         public DownloadUriInfo(bool resumable,UnitValue size,Uri? url,BitmapSource? icon)
         {

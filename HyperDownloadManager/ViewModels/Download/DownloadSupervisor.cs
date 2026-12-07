@@ -141,6 +141,7 @@ namespace HyperDownloadManager.ViewModels.Download
         private int speedLockTimes = 0;
         private DateTime End;
         private int retryCounter = 0;
+        private bool browserHeaderRecoveryAttempted = false;
 
         #endregion
 
@@ -287,6 +288,7 @@ namespace HyperDownloadManager.ViewModels.Download
 
                 this.model.IsErrorOccurred = false;
                 this.model.ErrorMessage = "";
+                browserHeaderRecoveryAttempted = false;
             }
 
             if (this.model.CurrentState == DownloadState.AwaitingOnCondition)
@@ -583,6 +585,26 @@ namespace HyperDownloadManager.ViewModels.Download
                         return;
                     }
 
+                    if (!browserHeaderRecoveryAttempted &&
+                        firstFailure.FailureKind == SectionDownloadFailureKind.HttpStatus &&
+                        (firstFailure.IsUnexpectedHtmlPage ||
+                         firstFailure.HttpStatusCode == System.Net.HttpStatusCode.Forbidden ||
+                         firstFailure.HttpStatusCode == System.Net.HttpStatusCode.Unauthorized))
+                    {
+                        browserHeaderRecoveryAttempted = true;
+                        if (await TryRecoverBrowserHeadersAsync())
+                        {
+                            LogManager.Log(
+                                MessageLevel.Info,
+                                LogSection.Download,
+                                $"Resolved browser/Referer headers for '{this.model.DownloadName}'; retrying download.");
+                            this.DownloadCore = null;
+                            DownloadManager.SetState(this.model, DownloadState.Paused);
+                            ScheduleRetryAfterDelay(expectedGen, 100);
+                            return;
+                        }
+                    }
+
                     bool autoResume = GlobalSupervisor.NetworkSettingsViewModel?.ResumeAfterError ?? true;
                     if (autoResume && this.model.ResumeSupport && retryCounter < 20)
                     {
@@ -610,6 +632,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 }
 
                 retryCounter = 0;
+                browserHeaderRecoveryAttempted = false;
                 await FinalizeAndMergeAsync();
             }
             catch (Exception ex)
@@ -632,6 +655,47 @@ namespace HyperDownloadManager.ViewModels.Download
                     Interlocked.CompareExchange(ref activeSession, null, session);
                 }
                 core.DisposeClients();
+            }
+        }
+
+        private async Task<bool> TryRecoverBrowserHeadersAsync()
+        {
+            if (stopRequested || this.model?.ConfigViewModel == null)
+                return false;
+
+            if (!Uri.TryCreate(this.model.CurrentUrl, UriKind.Absolute, out Uri? targetUri))
+                return false;
+
+            try
+            {
+                using var probeTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                UrlProbeResult probe = await HttpDownloadCore.ProbeUrlAsync(
+                    targetUri,
+                    this.model.ConfigViewModel,
+                    probeTimeoutCts.Token);
+
+                if (stopRequested || probe.Info == null || string.IsNullOrWhiteSpace(probe.Info.ResolvedHeaders))
+                    return false;
+
+                string merged = CoreFactory.MergeHeaders(
+                    this.model.ConfigViewModel.Headers,
+                    probe.Info.ResolvedHeaders);
+
+                if (string.Equals(merged, this.model.ConfigViewModel.Headers, StringComparison.Ordinal))
+                    return false;
+
+                this.model.ConfigViewModel.Headers = merged;
+                if (probe.Info.Url != null &&
+                    !string.Equals(probe.Info.Url.OriginalString, this.model.CurrentUrl, StringComparison.Ordinal))
+                {
+                    this.model.CurrentUrl = probe.Info.Url.OriginalString;
+                }
+                DownloadManager.UpdateDownload(this.model);
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
