@@ -34,6 +34,26 @@ namespace HyperDownloadManager.Tests.KeyboardNavigation
             Assert.Null(validUrl);
         }
 
+        [Fact]
+        public void ExtractUrls_ParsesMultilineInputAndFiltersInvalidLines()
+        {
+            string multiline =
+                "https://example.com/one.zip\r\n" +
+                "not a url\n" +
+                "  http://cdn.example.org/two.tar.gz  \r\n" +
+                "ftp://files.example.net/three.iso\n" +
+                "https://example.com/one.zip\n" +
+                "mailto:test@example.com";
+
+            List<string> urls = KeyboardHelper.ExtractUrls(multiline);
+
+            Assert.Equal(4, urls.Count);
+            Assert.Equal("https://example.com/one.zip", urls[0]);
+            Assert.Equal("http://cdn.example.org/two.tar.gz", urls[1]);
+            Assert.Equal("ftp://files.example.net/three.iso", urls[2]);
+            Assert.Equal("https://example.com/one.zip", urls[3]);
+        }
+
         [Theory]
         [InlineData(0, 3, 1)]
         [InlineData(1, 3, 2)]

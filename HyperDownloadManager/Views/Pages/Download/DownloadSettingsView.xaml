@@ -40,15 +40,34 @@
                     <Border CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,0,0,14">
                         <StackPanel>
                             <HDMControls:LabelTextBox IsEnabled="False" IsReadOnly="True" HelperContent="File Name" x:Name="CurrentPath" Text="{Binding model.CurrentFileName}" Margin="0,0,0,10"/>
-                            <Grid Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="10"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <HDMControls:LabelTextBox Grid.Column="0" x:Name="maxFileSizeBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Size (GB)" Text="{Binding MaxFileSize, Mode=OneWay}" ToolTip="Download stops when downloaded size reaches this value."/>
-                                <HDMControls:LabelTextBox Grid.Column="2" x:Name="maxSpeedBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Speed (KB/s)" Text="{Binding SpeedLimit, Mode=OneWay}" ToolTip="0 indicates no speed limit"/>
-                            </Grid>
+                            <HDMControls:LabelTextBox x:Name="maxFileSizeBox" IsNumericalInput="True" Minimum="0" HelperContent="Max Size (GB)" Text="{Binding MaxFileSize, Mode=OneWay}" ToolTip="Download stops when downloaded size reaches this value." Margin="0,0,0,10"/>
+
+                            <!-- Speed Limit Slider (0 = Unlimited or Container Cap) -->
+                            <Border CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Speed Limit" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="SpeedLimitRangeHint" Text="(0 = Unlimited)" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border HorizontalAlignment="Right" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" Padding="8,2">
+                                            <TextBlock x:Name="SpeedLimitValueText" Text="Unlimited" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        </Border>
+                                    </Grid>
+                                    <Slider x:Name="SpeedLimitSlider"
+                                            Style="{DynamicResource DiscreteSlider}"
+                                            Minimum="0"
+                                            Maximum="33"
+                                            TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            IsMoveToPointEnabled="True"
+                                            SmallChange="1"
+                                            LargeChange="1"
+                                            TickPlacement="BottomRight"
+                                            ValueChanged="SpeedLimitSlider_ValueChanged"
+                                            ToolTip="Limit maximum download speed for this download"/>
+                                </StackPanel>
+                            </Border>
 
                             <!-- Discrete Connections Slider (Min = Current Active, Max = 30) -->
                             <Border CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8">

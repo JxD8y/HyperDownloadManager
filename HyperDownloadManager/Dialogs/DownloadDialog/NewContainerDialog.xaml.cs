@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
 using HyperDownloadManager.Utils;
+using HyperDownloadManager.ViewModels.DataUnit;
 using HyperDownloadManager.ViewModels.Download;
 using HyperDownloadManager.ViewModels.Download.Container;
 using HyperDownloadManager.ViewModels.Settings;
@@ -18,6 +19,9 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         private HashSet<DownloadViewModel> selectedDownloads = new HashSet<DownloadViewModel>();
         private bool isNotifyShowing, userPathSelected = false;
         private ContainerViewModel model = new ContainerViewModel();
+        private IReadOnlyList<int> sizeStepsGb = Array.Empty<int>();
+        private IReadOnlyList<long> speedStepsKb = Array.Empty<long>();
+
         public NewContainerDialog()
         {
             InitializeComponent();
@@ -26,7 +30,70 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             path.Text = SettingSupervisor.GeneralSettings.DefaultDownloadFolder ?? IOUtility.GetSystemDownloadFolder() ?? "";
 
             downloadButtonContent.Content = $"Add Download: (0)";
-            this.maxDownload.Text = Math.Max(ContainerManager.ContainerMaxCapacity, DownloadManager.DownloadViewModels.Count).ToString();
+            InitializeSlidersAndScheduler();
+        }
+
+        private void InitializeSlidersAndScheduler()
+        {
+            int maxCapMax = Math.Max(100, DownloadManager.DownloadViewModels.Count);
+            int defaultCap = Math.Clamp(Math.Max(ContainerManager.ContainerMaxCapacity, DownloadManager.DownloadViewModels.Count), 1, maxCapMax);
+            MaxDownloadSlider.Minimum = 1;
+            MaxDownloadSlider.Maximum = maxCapMax;
+            MaxDownloadSlider.Value = defaultCap;
+            MaxDownloadValueText.Text = defaultCap.ToString();
+            MaxCountRangeHint.Text = $"(1 – {maxCapMax})";
+
+            sizeStepsGb = SliderScaleHelper.BuildSizeStepsGb(0);
+            MaxFileSizeSlider.Minimum = 0;
+            MaxFileSizeSlider.Maximum = Math.Max(0, sizeStepsGb.Count - 1);
+            MaxFileSizeSlider.Value = 0;
+            MaxFileSizeValueText.Text = SliderScaleHelper.FormatSizeLimitGb(0);
+
+            speedStepsKb = SliderScaleHelper.BuildSpeedStepsKb(0);
+            MaxSpeedSlider.Minimum = 0;
+            MaxSpeedSlider.Maximum = Math.Max(0, speedStepsKb.Count - 1);
+            MaxSpeedSlider.Value = 0;
+            MaxSpeedValueText.Text = SliderScaleHelper.FormatSpeedLimit(0);
+
+            MaxConcurrentSlider.Minimum = 1;
+            MaxConcurrentSlider.Maximum = SliderScaleHelper.MaxConcurrentSliderMaxIndex;
+            int concurrentIdx = SliderScaleHelper.ConcurrentCountToSliderIndex(ContainerViewModel.DefaultMaxConcurrentDownloads);
+            MaxConcurrentSlider.Value = concurrentIdx;
+            MaxConcurrentValueText.Text = SliderScaleHelper.FormatConcurrentDownloads(
+                SliderScaleHelper.SliderIndexToConcurrentCount(concurrentIdx));
+
+            ScheduleOrderCombo.SelectedIndex = 0;
+        }
+
+        private void MaxDownloadSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (MaxDownloadValueText != null)
+                MaxDownloadValueText.Text = ((int)Math.Round(e.NewValue)).ToString();
+        }
+
+        private void MaxFileSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (MaxFileSizeValueText == null || sizeStepsGb.Count == 0)
+                return;
+            int idx = Math.Clamp((int)Math.Round(e.NewValue), 0, sizeStepsGb.Count - 1);
+            MaxFileSizeValueText.Text = SliderScaleHelper.FormatSizeLimitGb(sizeStepsGb[idx]);
+        }
+
+        private void MaxSpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (MaxSpeedValueText == null || speedStepsKb.Count == 0)
+                return;
+            int idx = Math.Clamp((int)Math.Round(e.NewValue), 0, speedStepsKb.Count - 1);
+            MaxSpeedValueText.Text = SliderScaleHelper.FormatSpeedLimit(speedStepsKb[idx]);
+        }
+
+        private void MaxConcurrentSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (MaxConcurrentValueText == null)
+                return;
+            int idx = (int)Math.Round(e.NewValue);
+            MaxConcurrentValueText.Text = SliderScaleHelper.FormatConcurrentDownloads(
+                SliderScaleHelper.SliderIndexToConcurrentCount(idx));
         }
         #region ALertEvents
         private async void ShowNotifyMessage(string message, bool warn = false, int duration = 1000)
@@ -73,26 +140,28 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 ShowNotifyMessage("Name is not valid", true, 1500);
                 return;
             }
-            if (!int.TryParse(maxDownload.Text, out int maxCap) || maxCap < 1)
-            {
-                ShowNotifyMessage("Max download count must be at least 1.", true, 1500);
-                return;
-            }
+            int maxCap = Math.Max(1, (int)Math.Round(MaxDownloadSlider.Value));
             if (maxCap < selectedDownloads.Count)
             {
-                ShowNotifyMessage("you selected more download than the Container Capacity.", true, 1500);
+                ShowNotifyMessage($"You selected more downloads ({selectedDownloads.Count}) than Max Download Count ({maxCap}).", true, 2000);
                 return;
             }
-            if (!int.TryParse(maxFileSize.Text, out int maxOccupied))
+            int sizeIdx = sizeStepsGb.Count > 0 ? Math.Clamp((int)Math.Round(MaxFileSizeSlider.Value), 0, sizeStepsGb.Count - 1) : 0;
+            int maxOccupied = sizeStepsGb.Count > 0 ? sizeStepsGb[sizeIdx] : 0;
+            if (maxOccupied > 0)
             {
-                ShowNotifyMessage("Invalid max total size.", true, 1500);
-                return;
+                long selectedTotalBytes = selectedDownloads.Sum(d => Math.Max(0L, d.FileSize.OriginData > 0 ? d.FileSize.OriginData : d.DownloadedSize.OriginData));
+                long maxSizeBytes = UnitConverter.ConvertToByte(Unit.Gb, maxOccupied);
+                if (selectedTotalBytes > maxSizeBytes)
+                {
+                    ShowNotifyMessage($"Selected downloads exceed Max Total File Size ({maxOccupied} GB).", true, 2000);
+                    return;
+                }
             }
-            if (!long.TryParse(maxSpeed.Text, out long speedLimit) || speedLimit < 0)
-            {
-                ShowNotifyMessage("Max speed must be 0 or greater.", true, 1500);
-                return;
-            }
+            int speedIdx = speedStepsKb.Count > 0 ? Math.Clamp((int)Math.Round(MaxSpeedSlider.Value), 0, speedStepsKb.Count - 1) : 0;
+            long speedLimit = speedStepsKb.Count > 0 ? speedStepsKb[speedIdx] : 0;
+            int maxConcurrent = SliderScaleHelper.SliderIndexToConcurrentCount((int)Math.Round(MaxConcurrentSlider.Value));
+            ContainerScheduleOrder scheduleOrder = (ContainerScheduleOrder)Math.Clamp(ScheduleOrderCombo.SelectedIndex, 0, 5);
             if (!ContainerViewModel.ValidateDescription(Description.Text))
             {
                 ShowNotifyMessage("too long Description. only 120 char allowed.", true);
@@ -126,8 +195,11 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 model = ContainerManager.CreateContainer(name.Text, maxCap, path.Text);
                 model.Description = Description.Text;
                 model.MaxOccupied = maxOccupied;
+                model.MaxConcurrentDownloads = maxConcurrent;
+                model.ScheduleOrder = scheduleOrder;
                 model.SpeedLimit = speedLimit;
                 model.AddRangeNodes(selectedDownloads);
+                model.ApplySpeedLimitToNodes(persistToDb: true);
 
                 if (StartConditionCombo.SelectedIndex == 1)
                 {

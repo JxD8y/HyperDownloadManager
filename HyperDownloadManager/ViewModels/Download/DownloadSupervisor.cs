@@ -77,6 +77,7 @@ namespace HyperDownloadManager.ViewModels.Download
         public int SectionRecycleCount => Volatile.Read(ref sectionRecycleCount);
         public int TailSplitCount => Volatile.Read(ref tailSplitCount);
         public int AdaptiveScaleUpCount => Volatile.Read(ref adaptiveScaleUpCount);
+        public bool IsAutoRetryPending => retryPending || Volatile.Read(ref retryCts) != null;
 
         private bool IsLowSpeedRecoveryEnabled =>
             EnableLowSpeedRecoveryOverride ?? GlobalSupervisor.NetworkSettingsViewModel?.EnableLowSpeedRecovery ?? true;
@@ -141,6 +142,7 @@ namespace HyperDownloadManager.ViewModels.Download
         private int speedLockTimes = 0;
         private DateTime End;
         private int retryCounter = 0;
+        private volatile bool retryPending = false;
         private bool browserHeaderRecoveryAttempted = false;
 
         #endregion
@@ -167,6 +169,11 @@ namespace HyperDownloadManager.ViewModels.Download
         {
             try
             {
+                if (sender is ConfigViewModel cfg && !cfg.LastUpdateRequiresTransportRestart)
+                {
+                    IOCore.RefreshRateLimit();
+                    return;
+                }
                 await HandleConfigChangeAsync();
             }
             catch (Exception ex)
@@ -304,6 +311,7 @@ namespace HyperDownloadManager.ViewModels.Download
             }
 
             stopRequested = false;
+            retryPending = false;
             try { Interlocked.Exchange(ref retryCts, null)?.Cancel(); } catch (ObjectDisposedException) { }
             long startGen = Interlocked.Read(ref sessionGeneration);
 
@@ -608,6 +616,7 @@ namespace HyperDownloadManager.ViewModels.Download
                     {
                         retryCounter++;
                         this.model.ErrorMessage = errMsg;
+                        retryPending = true;
                         DownloadManager.SetState(this.model, DownloadState.Paused);
                         ScheduleRetryAfterDelay(expectedGen, 500);
                     }
@@ -926,14 +935,21 @@ namespace HyperDownloadManager.ViewModels.Download
                 {
                     await Task.Delay(delayMs, localCts.Token);
                     if (stopRequested || Interlocked.Read(ref sessionGeneration) != expectedGen)
+                    {
+                        retryPending = false;
                         return;
+                    }
+                    retryPending = false;
+                    Interlocked.CompareExchange(ref retryCts, null, localCts);
                     await StartAsync(true);
                 }
                 catch (OperationCanceledException)
                 {
+                    retryPending = false;
                 }
                 catch (Exception ex)
                 {
+                    retryPending = false;
                     LogManager.Log(MessageLevel.Error, LogSection.Download, $"Auto-retry failed: {ex.Message}");
                 }
                 finally
@@ -1012,6 +1028,7 @@ namespace HyperDownloadManager.ViewModels.Download
 
             Interlocked.Increment(ref sessionGeneration);
             stopRequested = true;
+            retryPending = false;
 
             try { Interlocked.Exchange(ref retryCts, null)?.Cancel(); } catch (ObjectDisposedException) { }
 
@@ -1263,8 +1280,16 @@ namespace HyperDownloadManager.ViewModels.Download
 
                 if (bytesDelta == 0)
                 {
+                    long dlLimitKb = this.model.ConfigViewModel?.SpeedLimit ?? 0;
+                    var ownerCn = this.model.Container;
+                    long cnLimitKb = (ownerCn != null && !ownerCn.IsMain) ? ownerCn.SpeedLimit : 0;
+                    long effectiveLimitKb = (dlLimitKb > 0 && cnLimitKb > 0)
+                        ? Math.Min(dlLimitKb, cnLimitKb)
+                        : Math.Max(dlLimitKb, cnLimitKb);
+                    int stallLimitTicks = (effectiveLimitKb > 0 && effectiveLimitKb <= 32) ? 60 : 20;
+
                     int stalledTicks = Interlocked.Increment(ref speedLockTimes);
-                    if (stalledTicks >= 20 && this.model.ResumeSupport && !stopRequested)
+                    if (stalledTicks >= stallLimitTicks && this.model.ResumeSupport && !stopRequested)
                     {
                         Interlocked.Exchange(ref speedLockTimes, 0);
                         if (Interlocked.CompareExchange(ref stallRestartInProgress, 1, 0) == 0)

@@ -15,6 +15,7 @@ namespace HyperDownloadManager.ViewModels.Download
         public bool Resumable { get; set; }
         public UnitValue Size { get; set; }
         public Uri? Url { get; set; }
+        public string? SourceUrl { get; set; }
         public BitmapSource? Icon { get; set; }
         public long Ping { get; set; }
         public string FileName { get; set; } = "";

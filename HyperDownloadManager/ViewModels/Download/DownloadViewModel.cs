@@ -222,7 +222,7 @@ namespace HyperDownloadManager.ViewModels.Download
         public bool Selected { get { return _Selected; } set { _Selected = value; OnPropertyChanged(); } }
         private bool _working;
         [BsonIgnore]
-        public bool IsWorking { get { return _working; } set { _working = value; OnPropertyChanged(); } }
+        public bool IsWorking { get { return _working; } set { if (_working != value) { _working = value; OnPropertyChanged(); } } }
         private bool _completed;
         public bool IsCompleted { get { return _completed; } set { _completed = value; OnPropertyChanged(); } }
 
