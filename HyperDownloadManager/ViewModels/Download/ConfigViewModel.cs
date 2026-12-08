@@ -106,7 +106,20 @@ namespace HyperDownloadManager.ViewModels.Download
         public string AuthPass { get { return authPass; } set { authPass = value; OnPropertyChanged(); } }
         public string Headers { get { return headers; } set { headers = value; OnPropertyChanged(); } }
         public long MaxFileSize { get { return maxFileSize; } set { maxFileSize = value; OnPropertyChanged(); } }
-        public long SpeedLimit { get { return speedLimit; } set { speedLimit = value; OnPropertyChanged(); } }
+        public long SpeedLimit
+        {
+            get { return speedLimit; }
+            set
+            {
+                long sanitized = Math.Max(0L, value);
+                if (speedLimit != sanitized)
+                {
+                    speedLimit = sanitized;
+                    OnPropertyChanged();
+                    model?.Supervisor?.IOCore?.RefreshRateLimit();
+                }
+            }
+        }
         public uint GetMinimumAllowedConnections()
         {
             if (this.model == null || !this.model.ResumeSupport)
@@ -226,19 +239,44 @@ namespace HyperDownloadManager.ViewModels.Download
                 DeltaList.Add(old.StartConditionInfo);
             return DeltaList;
         }
+        [BsonIgnore]
+        internal bool LastUpdateRequiresTransportRestart { get; private set; }
+
+        private static bool ProxyEquals(ProxyViewModel? a, ProxyViewModel? b)
+        {
+            ProxyType ta = a?.ProxyType ?? ProxyType.None;
+            ProxyType tb = b?.ProxyType ?? ProxyType.None;
+            if (ta != tb) return false;
+            if (ta == ProxyType.None) return true;
+            return string.Equals(a?.ProxyAddress ?? "", b?.ProxyAddress ?? "", StringComparison.OrdinalIgnoreCase)
+                && (a?.Port ?? 0) == (b?.Port ?? 0)
+                && string.Equals(a?.User ?? "", b?.User ?? "", StringComparison.Ordinal)
+                && string.Equals(a?.Pass ?? "", b?.Pass ?? "", StringComparison.Ordinal);
+        }
+
         public bool UpdateSettingValue(ConfigViewModel newConfig)
         {
             List<object> delta = this ^ newConfig;
+
+            uint targetConn = (this.model != null && !this.model.ResumeSupport)
+                ? MinConnectionsLimit
+                : Math.Clamp(newConfig.Connections, GetMinimumAllowedConnections(), MaxConnectionsLimit);
+
+            bool transportChanged =
+                !string.Equals(this.AuthUser ?? "", newConfig.AuthUser ?? "", StringComparison.Ordinal) ||
+                !string.Equals(this.AuthPass ?? "", newConfig.AuthPass ?? "", StringComparison.Ordinal) ||
+                !string.Equals(this.Headers ?? "", newConfig.Headers ?? "", StringComparison.Ordinal) ||
+                this.MaxFileSize != newConfig.MaxFileSize ||
+                this.Connections != targetConn ||
+                !ProxyEquals(this.ProxyViewModel, newConfig.ProxyViewModel);
+
+            LastUpdateRequiresTransportRestart = transportChanged;
 
             this.AuthUser = newConfig.AuthUser;
             this.AuthPass = newConfig.AuthPass;
             this.Headers = newConfig.Headers;
             this.MaxFileSize = newConfig.MaxFileSize;
             this.SpeedLimit = newConfig.SpeedLimit;
-
-            uint targetConn = (this.model != null && !this.model.ResumeSupport)
-                ? MinConnectionsLimit
-                : Math.Clamp(newConfig.Connections, GetMinimumAllowedConnections(), MaxConnectionsLimit);
             this.Connections = targetConn;
 
             uint globalMax = Math.Clamp(GlobalSupervisor.NetworkSettingsViewModel?.MaxConnectionsPreServer ?? 1u, MinConnectionsLimit, MaxConnectionsLimit);
@@ -247,7 +285,8 @@ namespace HyperDownloadManager.ViewModels.Download
             this.CompleteType = newConfig.CompleteType;
             this.ShowFinalDialog = newConfig.ShowFinalDialog;
             this.ProxyViewModel = newConfig.ProxyViewModel;
-            DownloadManager.UpdateDownload(this.model);
+            if (this.model != null)
+                DownloadManager.UpdateDownload(this.model);
 
             ConfigUpdated?.Invoke(this, delta);
             return true;

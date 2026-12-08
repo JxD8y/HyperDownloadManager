@@ -15,6 +15,8 @@ namespace HyperDownloadManager.ViewModels.Download.Container
 {
     public class ContainerViewModel : ViewModel
     {
+        public const int DefaultMaxConcurrentDownloads = 3;
+
         #region ContainerSettings
         [BsonIgnore]
         private string _name = "";
@@ -32,6 +34,39 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         private int _maxOccupied;
         public int MaxOccupied { get { return _maxOccupied; } set { _maxOccupied = value; OnPropertyChanged(); } }
         [BsonIgnore]
+        private int _maxConcurrentDownloads = DefaultMaxConcurrentDownloads;
+        public int MaxConcurrentDownloads
+        {
+            get => _maxConcurrentDownloads;
+            set
+            {
+                int sanitized = value <= 0 ? 0 : Math.Clamp(value, 1, 20);
+                if (_maxConcurrentDownloads != sanitized)
+                {
+                    _maxConcurrentDownloads = sanitized;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(SchedulerSummaryText));
+                    Scheduler?.OnSettingsChanged();
+                }
+            }
+        }
+        [BsonIgnore]
+        private ContainerScheduleOrder _scheduleOrder = ContainerScheduleOrder.QueueOrder;
+        public ContainerScheduleOrder ScheduleOrder
+        {
+            get => _scheduleOrder;
+            set
+            {
+                if (_scheduleOrder != value)
+                {
+                    _scheduleOrder = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(SchedulerSummaryText));
+                    Scheduler?.OnSettingsChanged();
+                }
+            }
+        }
+        [BsonIgnore]
         private long _speedLimit;
         public long SpeedLimit
         {
@@ -46,6 +81,31 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                     OnPropertyChanged(nameof(HasSpeedLimit));
                     OnPropertyChanged(nameof(SpeedLimitText));
                     UpdateRateLimiter();
+                    if (!IsMain)
+                        ApplySpeedLimitToNodes(persistToDb: false);
+                }
+            }
+        }
+
+        public void ApplySpeedLimitToNodes(bool persistToDb)
+        {
+            if (IsMain)
+                return;
+
+            foreach (DownloadViewModel dvm in Nodes.ToList())
+            {
+                if (dvm.ConfigViewModel == null)
+                    continue;
+
+                if (dvm.ConfigViewModel.SpeedLimit != SpeedLimit)
+                {
+                    dvm.ConfigViewModel.SpeedLimit = SpeedLimit;
+                    if (persistToDb)
+                        DownloadManager.UpdateDownload(dvm);
+                }
+                else if (dvm.IsWorking && dvm.ContainerId == Id)
+                {
+                    dvm.Supervisor?.IOCore.RefreshRateLimit();
                 }
             }
         }
@@ -172,13 +232,60 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         }
         #endregion
 
+        [BsonIgnore]
+        public ContainerDownloadScheduler Scheduler { get; }
+
+        [BsonIgnore]
+        public bool IsSchedulerRunning => Scheduler.IsRunning;
+
+        [BsonIgnore]
+        public int SchedulerQueuedCount => Scheduler.GetQueuedCount();
+
+        [BsonIgnore]
+        public string SchedulerStatusText
+        {
+            get
+            {
+                if (!Scheduler.IsRunning)
+                    return string.Empty;
+                int queued = Scheduler.GetQueuedCount();
+                return queued > 0 ? $"Queue: {queued}" : "Running";
+            }
+        }
+
+        [BsonIgnore]
+        public string SchedulerSummaryText => MaxConcurrentDownloads <= 0
+            ? "All parallel"
+            : $"{MaxConcurrentDownloads} max";
+
+        internal void NotifySchedulerChanged()
+        {
+            void Raise()
+            {
+                OnPropertyChanged(nameof(IsSchedulerRunning));
+                OnPropertyChanged(nameof(SchedulerQueuedCount));
+                OnPropertyChanged(nameof(SchedulerStatusText));
+            }
+
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess())
+            {
+                Raise();
+            }
+            else if (!dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+            {
+                dispatcher.BeginInvoke((Action)Raise);
+            }
+        }
+
         #region Constructors
         public ContainerViewModel(string name, int maxCapacity, int id, BsonValue? serialized_id)
         {
+            Scheduler = new ContainerDownloadScheduler(this);
             Id = id;
             Name = name;
             MaxCapacity = maxCapacity;
-            MaxOccupied = -1;
+            MaxOccupied = 0;
             Nodes = new ObservableCollection<DownloadViewModel>();
             if (serialized_id == null)
                 serialized_id = new BsonValue(Guid.NewGuid());
@@ -188,6 +295,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
 
         public ContainerViewModel()
         {
+            Scheduler = new ContainerDownloadScheduler(this);
             Nodes = new ObservableCollection<DownloadViewModel>();
         }
         #endregion
@@ -262,6 +370,12 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 else if (newState == DownloadState.Paused)
                     Paused = paused + 1;
             }
+        }
+
+        internal void NotifyNodeStateChanged(DownloadViewModel node, DownloadState? oldState, DownloadState? newState)
+        {
+            OnNodeStateChanged(oldState, newState);
+            Scheduler.OnDownloadStateChanged(node, oldState, newState);
         }
 
         public void RefreshCounts()
@@ -407,6 +521,11 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 }
                 else
                 {
+                    if (SpeedLimit > 0 && node.ConfigViewModel != null &&
+                        (node.ConfigViewModel.SpeedLimit <= 0 || node.ConfigViewModel.SpeedLimit > SpeedLimit))
+                    {
+                        node.ConfigViewModel.SpeedLimit = SpeedLimit;
+                    }
                     OnNodeStateChanged(node.LastContainerCountState, node.CurrentState);
                     node.LastContainerCountState = node.CurrentState;
                 }
@@ -459,8 +578,64 @@ namespace HyperDownloadManager.ViewModels.Download.Container
             return false;
         }
 
+        [BsonIgnore]
+        public long MaxOccupiedBytes => (!IsMain && MaxOccupied > 0)
+            ? UnitConverter.ConvertToByte(Unit.Gb, MaxOccupied)
+            : 0L;
+
+        public long GetCurrentTotalBytes(DownloadViewModel? excludeNode = null)
+        {
+            long total = 0;
+            foreach (DownloadViewModel d in Nodes.ToList())
+            {
+                if (excludeNode != null && ReferenceEquals(d, excludeNode))
+                    continue;
+                long sz = d.FileSize.OriginData > 0 ? d.FileSize.OriginData : d.DownloadedSize.OriginData;
+                if (sz > 0)
+                    total += sz;
+            }
+            return total;
+        }
+
+        public bool CanAcceptDownload(long incomingFileSizeBytes, out string? rejectionReason, DownloadViewModel? existingNode = null)
+        {
+            rejectionReason = null;
+            if (IsMain)
+                return true;
+
+            if (existingNode != null && nodeSet.Contains(existingNode))
+                return true;
+
+            if (MaxCapacity > 0 && Nodes.Count >= MaxCapacity)
+            {
+                rejectionReason = $"Container \"{Name}\" reached its maximum download count ({MaxCapacity}).";
+                return false;
+            }
+
+            if (MaxOccupied > 0)
+            {
+                long maxBytes = MaxOccupiedBytes;
+                long currentBytes = GetCurrentTotalBytes(existingNode);
+                long addedBytes = Math.Max(0L, incomingFileSizeBytes);
+                if (currentBytes >= maxBytes || (addedBytes > 0 && currentBytes + addedBytes > maxBytes))
+                {
+                    rejectionReason = $"Adding this download exceeds container \"{Name}\" maximum total size ({MaxOccupied} GB).";
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         public bool AddDownload(DownloadViewModel node, bool Move = false)
         {
+            if (node == null || node.Serialized_id == null)
+                return false;
+
+            long incomingSize = node.FileSize.OriginData > 0 ? node.FileSize.OriginData : node.DownloadedSize.OriginData;
+            if (!CanAcceptDownload(incomingSize, out _, existingNode: node))
+                return false;
+
             if (node.ContainerId != -1 && node.ContainerId != Id && Move)
             {
                 ContainerViewModel? previousOwner = ContainerManager.ContainerExist(node.ContainerId)
@@ -472,10 +647,8 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 }
             }
 
-            bool withinCapacity = IsMain || MaxCapacity <= 0 || Nodes.Count < MaxCapacity;
-            if (!nodeSet.Contains(node) && withinCapacity && node.Serialized_id != null)
+            if (nodeSet.Add(node))
             {
-                nodeSet.Add(node);
                 Nodes.Add(node);
                 node.ContainerId = Id;
                 if (IsMain)
@@ -485,6 +658,10 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 }
                 else
                 {
+                    if (SpeedLimit > 0 && node.ConfigViewModel != null)
+                    {
+                        node.ConfigViewModel.SpeedLimit = SpeedLimit;
+                    }
                     OnNodeStateChanged(node.LastContainerCountState, node.CurrentState);
                     node.LastContainerCountState = node.CurrentState;
                     ContainerManager.MainContainer?.AddCombinedViewNode(node);
@@ -494,6 +671,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 this.IsEmpty = false;
                 OnPropertyChanged(nameof(TotalCount));
                 RefreshProgress();
+                Scheduler.OnDownloadAdded(node);
                 return true;
             }
             return false;
@@ -692,13 +870,7 @@ namespace HyperDownloadManager.ViewModels.Download.Container
 
         private void StartIncompleteDownloads()
         {
-            foreach (DownloadViewModel downloadViewModel in Nodes.ToList())
-            {
-                if (!downloadViewModel.IsCompleted && downloadViewModel.CurrentState != DownloadState.Completed)
-                {
-                    downloadViewModel.Supervisor?.Start(true);
-                }
-            }
+            Scheduler.StartAll(resetAttempted: true);
         }
 
         public async void StartAllDownload(bool ignoreCondition = false)
@@ -727,6 +899,8 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 CancelSchedule();
             }
 
+            Scheduler.Stop();
+
             foreach (DownloadViewModel downloadViewModel in Nodes.ToList())
             {
                 if (!downloadViewModel.IsCompleted && downloadViewModel.IsWorking)
@@ -738,9 +912,13 @@ namespace HyperDownloadManager.ViewModels.Download.Container
 
         public void ResetContainer()
         {
-            this.MaxOccupied = -1;
+            this.Scheduler.Stop();
+            this.MaxOccupied = 0;
             this.MaxCapacity = ContainerManager.ContainerMaxCapacity;
+            this.MaxConcurrentDownloads = DefaultMaxConcurrentDownloads;
+            this.ScheduleOrder = ContainerScheduleOrder.QueueOrder;
             this.SpeedLimit = 0;
+            this.ApplySpeedLimitToNodes(persistToDb: true);
             this.CancelSchedule();
             this.ClearNodes();
             ContainerManager.UpdateContainer(this);

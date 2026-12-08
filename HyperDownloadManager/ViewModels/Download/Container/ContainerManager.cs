@@ -110,6 +110,8 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 container.Description = viewModel.Description;
                 container.MaxCapacity = viewModel.MaxCapacity;
                 container.MaxOccupied = viewModel.MaxOccupied;
+                container.MaxConcurrentDownloads = viewModel.MaxConcurrentDownloads;
+                container.ScheduleOrder = viewModel.ScheduleOrder;
                 container.SpeedLimit = viewModel.SpeedLimit;
                 container.StartConditionInfo = viewModel.StartConditionInfo ?? new Condition.ContainerStartConditionInfo(ContainerStartMode.Instant);
                 container.Serialized_id = viewModel.Serialized_id;
@@ -225,18 +227,12 @@ namespace HyperDownloadManager.ViewModels.Download.Container
 
         public static void PauseContainerNodes(ContainerViewModel container)
         {
-            foreach (DownloadViewModel node in container.Nodes.ToList())
-            {
-                DownloadManager.SetStop(node);
-            }
+            container.PauseAllDownload();
         }
 
         public static void StartContainerNodes(ContainerViewModel container)
         {
-            foreach (DownloadViewModel node in container.Nodes.ToList())
-            {
-                DownloadManager.SetStart(node);
-            }
+            container.StartAllDownload();
         }
 
         public static void ChooseContainer(int id)
@@ -253,6 +249,13 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         {
             if (download != null)
             {
+                long dlSize = download.FileSize.OriginData > 0 ? download.FileSize.OriginData : download.DownloadedSize.OriginData;
+                if (!container.IsMain && !container.CanAcceptDownload(dlSize, out string? reason, existingNode: download))
+                {
+                    LogManager.Log(MessageLevel.Warning, LogSection.Container, reason ?? $"Container {container.Name} cannot accept download {download.DownloadName}");
+                    return;
+                }
+
                 ContainerViewModel? _container = download.ContainerId != -1 && ContainerExist(download.ContainerId)
                     ? GetContainer(download.ContainerId)
                     : null;

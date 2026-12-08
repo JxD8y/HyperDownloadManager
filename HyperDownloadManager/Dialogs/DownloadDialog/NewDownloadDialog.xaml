@@ -259,15 +259,24 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- Multi-Link Mode Container Host (Moved from Advanced directly above Save Folder) -->
+                <ContentControl x:Name="MultiModeContainerHost" Margin="0,0,0,10" Visibility="Collapsed"/>
+
                 <!-- Save Folder Row -->
-                <Grid Margin="0,0,0,10">
+                <Grid Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <HDMControls:LabelTextBox Grid.Column="0" HelperContent="Save Folder" x:Name="FilePath"/>
+                    <HDMControls:LabelTextBox Grid.Column="0" HelperContent="Save Folder" TextBoxBase.TextChanged="FilePath_TextChanged" x:Name="FilePath"/>
                     <Label Grid.Column="1" Content="{xico:Material Kind=FolderOpenOutline, Width=18, Height=18}" Style="{DynamicResource ButtonicLabel}" x:Name="selectFolder" Foreground="{DynamicResource WarningBrush}" MouseLeftButtonDown="selectFolder_MouseLeftButtonDown" Margin="8,16,0,0" VerticalAlignment="Bottom" ToolTip="Browse Folder"/>
                 </Grid>
+                <TextBlock x:Name="ContainerSubfolderHint"
+                           Visibility="Collapsed"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedForegroundBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="2,0,0,10"/>
 
                 <!-- Expandable Advanced Settings -->
                 <Border x:Name="Settings" Visibility="Collapsed" CornerRadius="10" Background="{DynamicResource SecondaryBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12" Margin="0,4,0,6">
@@ -295,14 +304,21 @@
                             <HDMControls:LabelTextBox Grid.Column="4" IsNumericalInput="True" Minimum="0" Maximum="65535" HelperContent="Port" x:Name="proxyport"/>
                         </Grid>
 
-                        <!-- Container -->
-                        <StackPanel x:Name="ContainmentSettings" Orientation="Horizontal" Margin="0,0,0,10">
-                            <StackPanel>
-                                <TextBlock Text="Container" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,4"/>
-                                <ComboBox Width="180" Visibility="Visible" x:Name="ContainersCombo" SelectionChanged="ContainersCombo_SelectionChanged"/>
-                            </StackPanel>
-                            <HDMControls:LabelTextBox Width="220" x:Name="containername" HelperContent="New Container Name" Visibility="{Binding ElementName=ContainersCombo, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"/>
-                        </StackPanel>
+                        <!-- Container (Hosted here in Single-Link mode; moved above Save Folder in Multi-Link mode) -->
+                        <ContentControl x:Name="AdvancedContainerHost" Margin="0,0,0,10">
+                            <Grid x:Name="ContainmentSettings">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Container" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,0,0,4"/>
+                                    <ComboBox Visibility="Visible" x:Name="ContainersCombo" SelectionChanged="ContainersCombo_SelectionChanged"/>
+                                </StackPanel>
+                                <HDMControls:LabelTextBox Grid.Column="2" x:Name="containername" HelperContent="New Container Name" TextBoxBase.TextChanged="ContainerName_TextChanged" Visibility="Collapsed"/>
+                            </Grid>
+                        </ContentControl>
 
                         <!-- Optional Referer -->
                         <HDMControls:LabelTextBox Margin="0,0,0,10"

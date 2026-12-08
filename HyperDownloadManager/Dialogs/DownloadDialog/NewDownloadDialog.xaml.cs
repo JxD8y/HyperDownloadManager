@@ -12,17 +12,16 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
-using System.Windows.Shapes;
 using HyperDownloadManager.ViewModels.Download.Container;
 using HyperDownloadManager.ViewModels.Download;
 using HyperDownloadManager.ViewModels.Download.DownloadCore;
 using HyperDownloadManager.ViewModels.Proxy;
 using System.IO;
 using System.Windows.Media.Animation;
+using HyperDownloadManager.ViewModels.DataUnit;
 using HyperDownloadManager.ViewModels.Download.DownloadIO;
 using HyperDownloadManager.Utils;
 using HyperDownloadManager.ViewModels.Download.Conditions;
-using System.Windows.Forms.VisualStyles;
 
 namespace HyperDownloadManager.Dialogs.DownloadDialog
 {
@@ -60,24 +59,116 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         public NewDownloadDialog()
         {
             InitializeComponent();
-            if (ContainerManager.Containers.Count != 0)
-            {
-                foreach (ContainerViewModel containerViewModel in ContainerManager.Containers)
-                {
-                    int index = ContainersCombo.Items.Add(new ComboBoxItem() { Content = $"{containerViewModel.Id} : {containerViewModel.Name}", Tag = containerViewModel });
-                    if (ContainerManager.CurrentContainer == containerViewModel)
-                    {
-                        ContainersCombo.SelectedIndex = index;
-                    }
-                }
-            }
             if (this.downloadContainer == null)
                 throw new NullReferenceException("Selected container was null");
 
-            destinationFolder = this.downloadContainer.Path;
+            PopulateContainersCombo(forMultiLinkMode: false);
 
+            destinationFolder = this.downloadContainer.Path;
             FilePath.Text = destinationFolder;
             multiDataDownloadGrid.ItemsSource = MultiDownloadList;
+        }
+
+        private void PopulateContainersCombo(bool forMultiLinkMode)
+        {
+            ContainersCombo.Items.Clear();
+
+            if (forMultiLinkMode)
+            {
+                ContainersCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = "+ Create New Container",
+                    Tag = null
+                });
+            }
+
+            ComboBoxItem? match = null;
+            foreach (ContainerViewModel containerViewModel in ContainerManager.Containers)
+            {
+                if (forMultiLinkMode && containerViewModel.IsMain)
+                    continue;
+
+                var item = new ComboBoxItem
+                {
+                    Content = $"{containerViewModel.Id} : {containerViewModel.Name}",
+                    Tag = containerViewModel
+                };
+                ContainersCombo.Items.Add(item);
+
+                if (!forMultiLinkMode && (this.downloadContainer == containerViewModel || ContainerManager.CurrentContainer == containerViewModel))
+                {
+                    match = item;
+                }
+            }
+
+            if (forMultiLinkMode)
+            {
+                ContainersCombo.SelectedIndex = 0;
+            }
+            else if (match != null)
+            {
+                ContainersCombo.SelectedItem = match;
+            }
+            else if (ContainersCombo.Items.Count > 0)
+            {
+                ContainersCombo.SelectedIndex = 0;
+            }
+
+            UpdateContainerNameVisibility();
+        }
+
+        private void UpdateContainerNameVisibility()
+        {
+            bool creatingNewInMultiMode = linkMultimode &&
+                ContainersCombo.SelectedItem is ComboBoxItem sel &&
+                sel.Tag == null;
+
+            if (containername != null)
+            {
+                containername.Visibility = creatingNewInMultiMode ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            UpdateContainerSubfolderHint();
+        }
+
+        private void UpdateContainerSubfolderHint()
+        {
+            if (ContainerSubfolderHint == null)
+                return;
+
+            bool creatingNewInMultiMode = linkMultimode &&
+                ContainersCombo.SelectedItem is ComboBoxItem sel &&
+                sel.Tag == null;
+
+            if (!creatingNewInMultiMode)
+            {
+                ContainerSubfolderHint.Visibility = Visibility.Collapsed;
+                ContainerSubfolderHint.Text = string.Empty;
+                return;
+            }
+
+            string baseFolder = FilePath?.Text?.Trim() ?? string.Empty;
+            string cName = containername?.Text?.Trim() ?? string.Empty;
+            string previewFolder = string.IsNullOrEmpty(cName)
+                ? "<ContainerName>"
+                : cName;
+
+            string combined = string.IsNullOrEmpty(baseFolder)
+                ? previewFolder
+                : Path.Combine(baseFolder, previewFolder);
+
+            ContainerSubfolderHint.Text = $"Container folder: {combined}";
+            ContainerSubfolderHint.Visibility = Visibility.Visible;
+        }
+
+        private void FilePath_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            UpdateContainerSubfolderHint();
+        }
+
+        private void ContainerName_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            UpdateContainerSubfolderHint();
         }
 
         private void StartConditionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -384,17 +475,38 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             {
                 multiLinkMode.Visibility = Visibility.Collapsed;
                 linkMultimode = true;
-                ContainersCombo.Visibility = Visibility.Collapsed;
                 multiDownloadGrid.Visibility = Visibility.Visible;
                 multiDownloadGrid.Height = 170;
                 Settings.Visibility = Visibility.Collapsed;
                 expanded = false;
+
+                // Move container selector from Advanced directly above Save Folder path
+                AdvancedContainerHost.Content = null;
+                AdvancedContainerHost.Visibility = Visibility.Collapsed;
+                MultiModeContainerHost.Content = ContainmentSettings;
+                MultiModeContainerHost.Visibility = Visibility.Visible;
+
+                PopulateContainersCombo(forMultiLinkMode: true);
+                if (string.IsNullOrWhiteSpace(FilePath.Text))
+                {
+                    FilePath.Text = GlobalSupervisor.GeneralSettingsViewModel.DefaultDownloadFolder
+                        ?? IOUtility.GetSystemDownloadFolder()
+                        ?? string.Empty;
+                }
             }
             else
             {
                 linkMultimode = false;
-                ContainersCombo.Visibility = Visibility.Visible;
+                multiLinkMode.Visibility = Visibility.Visible;
                 multiDownloadGrid.Visibility = Visibility.Collapsed;
+
+                // Move container selector back inside Advanced Options
+                MultiModeContainerHost.Content = null;
+                MultiModeContainerHost.Visibility = Visibility.Collapsed;
+                AdvancedContainerHost.Content = ContainmentSettings;
+                AdvancedContainerHost.Visibility = Visibility.Visible;
+
+                PopulateContainersCombo(forMultiLinkMode: false);
             }
         }
 
@@ -412,40 +524,71 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 {
                     if (linkMultimode)
                     {
-                        if(MultiDownloadList.Count == 0)
+                        if (MultiDownloadList.Count == 0)
                         {
                             ShowNotifyMessage("No download have been added", true);
                             return;
                         }
-                        if (string.IsNullOrEmpty(containername.Text))
-                        {
-                            ShowNotifyMessage("Container name cannot be empty", true);
-                            return;
-                        }
 
-                        if (!ContainerManager.ContainerExist(containername.Text))
+                        string baseDir = FilePath.Text?.Trim() ?? string.Empty;
+                        if (!Directory.Exists(baseDir))
                         {
-                            string saveDir = FilePath.Text;
-                            if (!Directory.Exists(FilePath.Text))
-                            {
-                                ShowNotifyMessage("check the selected folder.", true);
-                                return;
-                            }
-                            downloadContainer = ContainerManager.CreateContainer(containername.Text, MultiDownloadList.Count + 10,saveDir);
-                        }
-                        else
-                        {
-                            ShowNotifyMessage("A container with that name already exist", true);
+                            ShowNotifyMessage("check the selected folder.", true);
                             return;
                         }
 
                         if (!PrepareLocalSettings())
                             return;
 
+                        bool creatingNewContainer = ContainersCombo.SelectedItem is not ComboBoxItem selectedItem || selectedItem.Tag == null;
+                        string targetDownloadDir;
+
+                        if (creatingNewContainer)
+                        {
+                            string newName = containername.Text?.Trim() ?? string.Empty;
+                            if (string.IsNullOrWhiteSpace(newName))
+                            {
+                                ShowNotifyMessage("Container name cannot be empty", true);
+                                return;
+                            }
+                            if (!ContainerViewModel.ValidateName(newName) || newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                            {
+                                ShowNotifyMessage("Container name is invalid or already exists", true, 1800);
+                                return;
+                            }
+
+                            string containerFolder = Path.Combine(baseDir, newName);
+                            Directory.CreateDirectory(containerFolder);
+                            downloadContainer = ContainerManager.CreateContainer(newName, MultiDownloadList.Count + 10, containerFolder);
+                            targetDownloadDir = containerFolder;
+                        }
+                        else
+                        {
+                            downloadContainer = (ContainerViewModel)((ComboBoxItem)ContainersCombo.SelectedItem!).Tag!;
+                            long batchTotalBytes = MultiDownloadList.Sum(i => Math.Max(0L, i.Size.OriginData));
+                            if (!downloadContainer.IsMain)
+                            {
+                                if (downloadContainer.MaxCapacity > 0 &&
+                                    downloadContainer.Nodes.Count + MultiDownloadList.Count > downloadContainer.MaxCapacity)
+                                {
+                                    ShowNotifyMessage($"Container \"{downloadContainer.Name}\" capacity ({downloadContainer.MaxCapacity}) exceeded.", true, 2000);
+                                    return;
+                                }
+                                if (downloadContainer.MaxOccupied > 0 &&
+                                    downloadContainer.GetCurrentTotalBytes() + batchTotalBytes > downloadContainer.MaxOccupiedBytes)
+                                {
+                                    ShowNotifyMessage($"Batch exceeds container \"{downloadContainer.Name}\" max total size ({downloadContainer.MaxOccupied} GB).", true, 2000);
+                                    return;
+                                }
+                            }
+                            targetDownloadDir = baseDir;
+                        }
+
                         using (HyperDownloadManager.Repository.LitedbSync.BeginBatch())
                         {
                             foreach (DownloadUriInfo info in MultiDownloadList)
                             {
+                                info.SaveDirectory = targetDownloadDir;
                                 ConfigViewModel itemConfig = defaultConfig.Clone();
                                 DownloadViewModel viewModel = DownloadManager.Create(info, itemConfig, downloadContainer);
                                 if (itemConfig.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
@@ -458,13 +601,16 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                     }
                     else
                     {
+                        if (!PrepareLocalSettings())
+                            return;
+
                         string saveDir = downloadContainer?.Path ?? "";
                         if (Directory.Exists(FilePath.Text))
                         {
                             if (FilePath.Text != downloadContainer?.Path || saveDir == "")
                             {
                                 saveDir = FilePath.Text;
-                                if(remoteInfo != null)
+                                if (remoteInfo != null)
                                     remoteInfo.SaveDirectory = saveDir;
                             }
                         }
@@ -475,12 +621,16 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                         }
                         if (remoteInfo != null)
                         {
-                            if (!PrepareLocalSettings())
-                                return;
-                            if(downloadContainer != null)
+                            if (downloadContainer != null)
                             {
+                                if (!downloadContainer.CanAcceptDownload(remoteInfo.Size.OriginData, out string? rejectionReason))
+                                {
+                                    ShowNotifyMessage(rejectionReason ?? "Container limit reached.", true, 2500);
+                                    return;
+                                }
+
                                 DownloadViewModel viewModel = DownloadManager.Create(remoteInfo, defaultConfig, downloadContainer);
-                                if(defaultConfig.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
+                                if (defaultConfig.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
                                 {
                                     DownloadManager.SetStart(viewModel);
                                 }
@@ -490,7 +640,6 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                                 ShowNotifyMessage("container is not set", true);
                                 return;
                             }
-                            
                         }
                         else
                         {
@@ -515,8 +664,20 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
 
         private void ContainersCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if(ContainersCombo.SelectedItem is ComboBoxItem item)
-                this.FilePath.Text = ((ContainerViewModel)item.Tag).Path;
+            if (ContainersCombo.SelectedItem is ComboBoxItem item)
+            {
+                if (item.Tag is ContainerViewModel selectedContainer)
+                {
+                    this.FilePath.Text = selectedContainer.Path;
+                }
+                else if (linkMultimode && string.IsNullOrWhiteSpace(FilePath.Text))
+                {
+                    this.FilePath.Text = GlobalSupervisor.GeneralSettingsViewModel.DefaultDownloadFolder
+                        ?? IOUtility.GetSystemDownloadFolder()
+                        ?? string.Empty;
+                }
+            }
+            UpdateContainerNameVisibility();
         }
 
         private void filename_Loaded(object sender, RoutedEventArgs e)
@@ -622,18 +783,18 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 case 1:
                     {
                         defaultConfig.StartConditionInfo.ConditionType = AutoStartConditionType.RelativeTime;
-                        if (TimerDownload.Value == null && TimerDownload.Value <= DateTime.Now.TimeOfDay)
+                        if (TimerDownload.Value == null || TimerDownload.Value <= TimeSpan.Zero)
                         {
                             ShowNotifyMessage("Download cannot schedule for this time", true);
                             return false;
                         }
-                        defaultConfig.StartConditionInfo.StartIn = TimerDownload.Value ?? DateTime.Now.TimeOfDay;
+                        defaultConfig.StartConditionInfo.StartIn = TimerDownload.Value ?? TimeSpan.FromMinutes(1);
                     }
                     break;
                 case 2:
                     {
                         defaultConfig.StartConditionInfo.ConditionType = AutoStartConditionType.AbsoluteTime;
-                        if (DatePicker.Value == null && DatePicker.Value <= DateTime.Now)
+                        if (DatePicker.Value == null || DatePicker.Value <= DateTime.Now)
                         {
                             ShowNotifyMessage("Download cannot Schedule for this Date", true);
                             return false;

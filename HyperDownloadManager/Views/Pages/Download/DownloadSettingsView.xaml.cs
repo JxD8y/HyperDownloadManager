@@ -17,6 +17,7 @@ namespace HyperDownloadManager.Views.Pages.Download
     {
         private readonly DownloadViewModel model;
         private bool conditionDownloadsPopulated = false;
+        private IReadOnlyList<long> speedStepsKb = Array.Empty<long>();
 
         public DownloadSettingsView(DownloadViewModel viewModel)
         {
@@ -39,6 +40,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                 this.model.ConfigViewModel.MaxFileSize = (long)UnitConverter.ToGb(this.model.DownloadedSize.OriginData) + 1;
 
             InitializeConnectionsSlider();
+            InitializeSpeedLimitSlider();
 
             switch (this.model.ConfigViewModel?.StartConditionInfo.ConditionType)
             {
@@ -153,6 +155,61 @@ namespace HyperDownloadManager.Views.Pages.Download
             }
         }
 
+        private long? GetContainerSpeedCapKb()
+        {
+            var container = this.model.Container;
+            if (container != null && !container.IsMain && container.SpeedLimit > 0)
+                return container.SpeedLimit;
+            return null;
+        }
+
+        private void InitializeSpeedLimitSlider()
+        {
+            long? containerCap = GetContainerSpeedCapKb();
+            long currentLimit = this.model.ConfigViewModel?.SpeedLimit ?? 0;
+            if (containerCap.HasValue && (currentLimit <= 0 || currentLimit > containerCap.Value))
+            {
+                currentLimit = containerCap.Value;
+            }
+
+            speedStepsKb = SliderScaleHelper.BuildSpeedStepsKb(currentLimit, containerCap);
+            int maxIndex = Math.Max(0, speedStepsKb.Count - 1);
+            int idx = SliderScaleHelper.FindStepIndex(speedStepsKb, currentLimit);
+
+            SpeedLimitSlider.Minimum = 0;
+            SpeedLimitSlider.Maximum = maxIndex;
+            SpeedLimitSlider.IsEnabled = maxIndex > 0;
+            SpeedLimitSlider.Value = idx;
+
+            long selectedKb = speedStepsKb.Count > 0 ? speedStepsKb[idx] : 0;
+            SpeedLimitValueText.Text = SliderScaleHelper.FormatSpeedLimit(selectedKb);
+            SpeedLimitRangeHint.Text = containerCap.HasValue
+                ? $"(Container cap: {SliderScaleHelper.FormatSpeedLimit(containerCap.Value)})"
+                : "(Unlimited – 100 MB/s)";
+        }
+
+        private void SpeedLimitSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (SpeedLimitValueText == null || speedStepsKb.Count == 0)
+                return;
+
+            int idx = Math.Clamp((int)Math.Round(e.NewValue), 0, speedStepsKb.Count - 1);
+            SpeedLimitValueText.Text = SliderScaleHelper.FormatSpeedLimit(speedStepsKb[idx]);
+        }
+
+        private long GetSelectedSpeedLimitKb()
+        {
+            if (speedStepsKb.Count == 0)
+                return 0;
+
+            int idx = Math.Clamp((int)Math.Round(SpeedLimitSlider.Value), 0, speedStepsKb.Count - 1);
+            long value = speedStepsKb[idx];
+            long? containerCap = GetContainerSpeedCapKb();
+            if (containerCap.HasValue && (value <= 0 || value > containerCap.Value))
+                value = containerCap.Value;
+            return value;
+        }
+
         private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
             if (model.CurrentState == DownloadState.MergingSections)
@@ -171,11 +228,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                 await DialogManager.ShowMessageBox("Max file size cannot be smaller than current downloaded size", MessageLevel.Error, ButtonOrder.OK, true);
                 return;
             }
-            if (!long.TryParse(maxSpeedBox.Text, out long speedLimit) || speedLimit < 0)
-            {
-                await DialogManager.ShowMessageBox("Invalid speed limit", MessageLevel.Error, ButtonOrder.OK, true);
-                return;
-            }
+            long speedLimit = GetSelectedSpeedLimitKb();
 
             uint minAllowed = this.model.ConfigViewModel?.GetMinimumAllowedConnections() ?? ConfigViewModel.MinConnectionsLimit;
             uint connections = (uint)Math.Round(ConnectionsSlider.Value);
@@ -263,6 +316,7 @@ namespace HyperDownloadManager.Views.Pages.Download
 
             this.model.ConfigViewModel?.UpdateSettingValue(config);
             InitializeConnectionsSlider();
+            InitializeSpeedLimitSlider();
 
             await DialogManager.ShowMessageBox("Setting updated successfully!", MessageLevel.Info, ButtonOrder.OK, true);
         }
@@ -274,6 +328,9 @@ namespace HyperDownloadManager.Views.Pages.Download
                 if (await DialogManager.ShowMessageBox("Are you sure to reset all download's settings?", MessageLevel.Warning, ButtonOrder.YESNO, true) == MessageBoxStatus.YES)
                 {
                     ConfigViewModel config = new ConfigViewModel();
+                    long? containerCap = GetContainerSpeedCapKb();
+                    if (containerCap.HasValue)
+                        config.SpeedLimit = containerCap.Value;
                     if (this.model.ConfigViewModel != null)
                     {
                         config.Connections = Math.Clamp(
@@ -283,6 +340,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                     }
                     this.model.ConfigViewModel?.UpdateSettingValue(config);
                     InitializeConnectionsSlider();
+                    InitializeSpeedLimitSlider();
                     await DialogManager.ShowMessageBox("Setting reset was successful.", MessageLevel.Info, ButtonOrder.OK, true);
                 }
             }
