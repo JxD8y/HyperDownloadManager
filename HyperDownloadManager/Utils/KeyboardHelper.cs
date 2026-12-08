@@ -80,6 +80,44 @@ namespace HyperDownloadManager.Utils
             return false;
         }
 
+        public static bool IsValidDownloadUrl(string? candidate, out Uri? uri)
+        {
+            uri = null;
+            if (string.IsNullOrWhiteSpace(candidate))
+                return false;
+
+            string trimmed = candidate.Trim();
+            if (NetworkUtility.isUrl(trimmed, out Uri? parsed) &&
+                parsed != null &&
+                parsed.IsAbsoluteUri &&
+                (string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(parsed.Scheme, Uri.UriSchemeFtp, StringComparison.OrdinalIgnoreCase)))
+            {
+                uri = parsed;
+                return true;
+            }
+
+            return false;
+        }
+
+        public static List<string> ExtractUrls(string? rawText)
+        {
+            var urls = new List<string>();
+            if (string.IsNullOrWhiteSpace(rawText))
+                return urls;
+
+            string[] lines = rawText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (string line in lines)
+            {
+                if (IsValidDownloadUrl(line, out _))
+                {
+                    urls.Add(line);
+                }
+            }
+            return urls;
+        }
+
         public static bool TryExtractUrl(string? rawText, out string? validUrl)
         {
             validUrl = null;
@@ -95,12 +133,7 @@ namespace HyperDownloadManager.Utils
                 candidate = lines[0];
             }
 
-            if (NetworkUtility.isUrl(candidate, out Uri? uri) &&
-                uri != null &&
-                uri.IsAbsoluteUri &&
-                (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(uri.Scheme, Uri.UriSchemeFtp, StringComparison.OrdinalIgnoreCase)))
+            if (IsValidDownloadUrl(candidate, out _))
             {
                 validUrl = candidate;
                 return true;

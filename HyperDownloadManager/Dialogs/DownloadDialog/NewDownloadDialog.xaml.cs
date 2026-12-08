@@ -32,13 +32,17 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
     {
         private ConfigViewModel defaultConfig = new ConfigViewModel();
         private ContainerViewModel? downloadContainer = ContainerManager.CurrentContainer;
-        private ObservableCollection<DownloadUriInfo> MultiDownloadList = new ObservableCollection<DownloadUriInfo>();
+        internal ObservableCollection<DownloadUriInfo> MultiDownloadList = new ObservableCollection<DownloadUriInfo>();
         private bool singleDownload = true, catching = false;
         private bool isNotifyShowing = false;
+        private int notifyGeneration = 0;
         private bool linkMultimode = false;
         private string destinationFolder = "";
         private DownloadUriInfo? remoteInfo;
         private CancellationTokenSource? probeCts;
+        private CancellationTokenSource? batchProbeCts;
+        private readonly HashSet<string> inFlightBatchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private int activeProbeCount = 0;
 
         public NewDownloadDialog(string Url,ContainerViewModel container):this()
         {
@@ -54,6 +58,18 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             this.Link.Text = Url;
             this.Link_TextChanged(this, null);
         }
+
+        public NewDownloadDialog(IEnumerable<string> urls, ContainerViewModel container) : this()
+        {
+            this.downloadContainer = container;
+            EnterMultiLinkMode();
+            if (!string.IsNullOrWhiteSpace(container.Path))
+            {
+                this.destinationFolder = container.Path;
+                this.FilePath.Text = container.Path;
+            }
+            _ = AddUrlsToBatchAsync(urls);
+        }
         private bool conditionDownloadsPopulated = false;
 
         public NewDownloadDialog()
@@ -67,6 +83,13 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             destinationFolder = this.downloadContainer.Path;
             FilePath.Text = destinationFolder;
             multiDataDownloadGrid.ItemsSource = MultiDownloadList;
+            Unloaded += NewDownloadDialog_Unloaded;
+        }
+
+        private void NewDownloadDialog_Unloaded(object sender, RoutedEventArgs e)
+        {
+            try { probeCts?.Cancel(); } catch { }
+            try { batchProbeCts?.Cancel(); } catch { }
         }
 
         private void PopulateContainersCombo(bool forMultiLinkMode)
@@ -188,21 +211,23 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         #region ALertEvents
         private async void ShowNotifyMessage(string message, bool warn = false, int duration = 1000)
         {
-            if (!isNotifyShowing && alertbox != null)
-            {
-                isNotifyShowing = true;
-                if (warn)
-                    infoicon.Visibility = Visibility.Collapsed;
-                this.alertText.Text = message;
-                alertbox.Visibility = Visibility.Visible;
-                this.alertbox.Focus();
-                alertbox.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.9, TimeSpan.FromMilliseconds(200)));
-                await Task.Delay(duration);
-                alertbox.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
-                alertbox.Visibility = Visibility.Collapsed;
-                infoicon.Visibility = Visibility.Visible;
-                isNotifyShowing = false;
-            }
+            if (alertbox == null)
+                return;
+
+            int myGen = ++notifyGeneration;
+            isNotifyShowing = true;
+            infoicon.Visibility = warn ? Visibility.Collapsed : Visibility.Visible;
+            this.alertText.Text = message;
+            alertbox.Visibility = Visibility.Visible;
+            alertbox.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.9, TimeSpan.FromMilliseconds(200)));
+            await Task.Delay(duration);
+            if (myGen != notifyGeneration)
+                return;
+
+            alertbox.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
+            alertbox.Visibility = Visibility.Collapsed;
+            infoicon.Visibility = Visibility.Visible;
+            isNotifyShowing = false;
         }
         #endregion
         #region LinkEvents
@@ -217,11 +242,15 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             return probeConfig;
         }
 
-        private async Task<DownloadUriInfo?> GetUriInfo(Uri url, CancellationToken cancellationToken = default)
+        private async Task<DownloadUriInfo?> GetUriInfo(
+            Uri url,
+            CancellationToken cancellationToken = default,
+            bool suppressErrorToast = false)
         {
+            Interlocked.Increment(ref activeProbeCount);
+            catching = true;
             try
             {
-                catching = true;
                 UrlProbeResult probeResult = await HttpDownloadCore.ProbeUrlAsync(url, CreateProbeConfig(), cancellationToken);
                 if (cancellationToken.IsCancellationRequested)
                     return null;
@@ -229,16 +258,19 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 DownloadUriInfo? uriInfo = probeResult.Info;
                 if (uriInfo == null)
                 {
-                    string message = probeResult.FailureReason switch
+                    if (!suppressErrorToast)
                     {
-                        UrlProbeFailureReason.UnexpectedHtmlErrorPage =>
-                            "Server returned a web/error page instead of a file. Try setting a Referer in Advanced Options.",
-                        UrlProbeFailureReason.AccessDenied =>
-                            "Server denied access (HTTP 403/401). Try setting a Referer in Advanced Options.",
-                        _ => "fail to get file info"
-                    };
-                    int duration = probeResult.FailureReason == UrlProbeFailureReason.None ? 1000 : 3000;
-                    ShowNotifyMessage(message, true, duration);
+                        string message = probeResult.FailureReason switch
+                        {
+                            UrlProbeFailureReason.UnexpectedHtmlErrorPage =>
+                                "Server returned a web/error page instead of a file. Try setting a Referer in Advanced Options.",
+                            UrlProbeFailureReason.AccessDenied =>
+                                "Server denied access (HTTP 403/401). Try setting a Referer in Advanced Options.",
+                            _ => "fail to get file info"
+                        };
+                        int duration = probeResult.FailureReason == UrlProbeFailureReason.None ? 1000 : 3000;
+                        ShowNotifyMessage(message, true, duration);
+                    }
                     return null;
                 }
                 int port = url.Port > 0 ? url.Port : (string.Equals(url.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ? 80 : 443);
@@ -253,12 +285,17 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             }
             catch (Exception ex)
             {
-                ShowNotifyMessage($"an error occurred {ex.Message}");
+                if (!suppressErrorToast)
+                    ShowNotifyMessage($"an error occurred {ex.Message}");
                 return null;
             }
             finally
             {
-                catching = false;
+                if (Interlocked.Decrement(ref activeProbeCount) <= 0)
+                {
+                    Interlocked.Exchange(ref activeProbeCount, 0);
+                    catching = false;
+                }
             }
         }
 
@@ -283,10 +320,14 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                     Link.textbox.Focus();
                     Link.textbox.SelectAll();
                 }
+                else if (containername.Visibility == Visibility.Visible)
+                {
+                    containername.textbox.Focus();
+                }
             }, System.Windows.Threading.DispatcherPriority.Input);
         }
 
-        private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
+        private async void Page_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (KeyboardHelper.IsOpenDropDownOrMenu())
                 return;
@@ -311,6 +352,20 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             {
                 expandSettings_MouseLeftButtonDown(this, null);
                 e.Handled = true;
+                return;
+            }
+
+            if (modifiers == ModifierKeys.Control && e.Key == Key.V && linkMultimode && !KeyboardHelper.IsTextInputFocused())
+            {
+                if (Clipboard.ContainsText())
+                {
+                    List<string> pastedUrls = KeyboardHelper.ExtractUrls(Clipboard.GetText());
+                    if (pastedUrls.Count > 0)
+                    {
+                        e.Handled = true;
+                        await AddUrlsToBatchAsync(pastedUrls);
+                    }
+                }
                 return;
             }
 
@@ -375,21 +430,207 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         #region MultiDownloadEvents
         private void DeleteSelectedDownload_Click(object sender, RoutedEventArgs e)
         {
-            DownloadUriInfo info = (DownloadUriInfo)(multiDataDownloadGrid.SelectedItem);
-            if (MultiDownloadList.Contains(info))
+            if (multiDataDownloadGrid.SelectedItem is DownloadUriInfo info && MultiDownloadList.Contains(info))
                 MultiDownloadList.Remove(info);
         }
+
+        private static string NormalizeUrlKey(string rawUrl)
+        {
+            string trimmed = rawUrl.Trim();
+            if (Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri))
+                return uri.AbsoluteUri;
+            return trimmed;
+        }
+
+        private bool IsDuplicateBatchUrl(string candidateUrl, Uri? resolvedUri = null)
+        {
+            string candidateKey = NormalizeUrlKey(candidateUrl);
+            string? resolvedKey = resolvedUri != null ? NormalizeUrlKey(resolvedUri.AbsoluteUri) : null;
+
+            foreach (DownloadUriInfo existing in MultiDownloadList)
+            {
+                if (!string.IsNullOrWhiteSpace(existing.SourceUrl))
+                {
+                    string existingSourceKey = NormalizeUrlKey(existing.SourceUrl);
+                    if (string.Equals(existingSourceKey, candidateKey, StringComparison.OrdinalIgnoreCase) ||
+                        (resolvedKey != null && string.Equals(existingSourceKey, resolvedKey, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
+                }
+
+                if (existing.Url != null)
+                {
+                    string existingUrlKey = NormalizeUrlKey(existing.Url.AbsoluteUri);
+                    if (string.Equals(existingUrlKey, candidateKey, StringComparison.OrdinalIgnoreCase) ||
+                        (resolvedKey != null && string.Equals(existingUrlKey, resolvedKey, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        internal async Task AddUrlsToBatchAsync(IEnumerable<string> rawUrls)
+        {
+            List<string> candidates = new List<string>();
+            foreach (string raw in rawUrls)
+            {
+                if (KeyboardHelper.IsValidDownloadUrl(raw, out _))
+                    candidates.Add(raw.Trim());
+            }
+
+            if (candidates.Count == 0)
+            {
+                ShowNotifyMessage("No valid download URL found.", true, 1500);
+                return;
+            }
+
+            var toProbe = new List<(string RawUrl, string Key, Uri ParsedUri)>();
+            int duplicateCount = 0;
+
+            foreach (string candidate in candidates)
+            {
+                string key = NormalizeUrlKey(candidate);
+                if (IsDuplicateBatchUrl(candidate) || !inFlightBatchKeys.Add(key))
+                {
+                    duplicateCount++;
+                    continue;
+                }
+
+                if (Uri.TryCreate(candidate, UriKind.Absolute, out Uri? parsed))
+                {
+                    toProbe.Add((candidate, key, parsed));
+                }
+            }
+
+            if (toProbe.Count == 0)
+            {
+                if (duplicateCount > 0)
+                {
+                    ShowNotifyMessage(
+                        duplicateCount == 1
+                            ? "Duplicate URL ignored (already in batch list)."
+                            : $"{duplicateCount} duplicate URLs ignored (already in batch list).",
+                        warn: true,
+                        duration: 2200);
+                }
+                return;
+            }
+
+            batchProbeCts ??= new CancellationTokenSource();
+            CancellationToken token = batchProbeCts.Token;
+
+            DropMessage.Visibility = Visibility.Visible;
+            DropMessageText.Visibility = Visibility.Collapsed;
+            multiDownloadGrid.AllowDrop = false;
+            DropMessage.AllowDrop = false;
+
+            int addedCount = 0;
+            int failedCount = 0;
+
+            try
+            {
+                destinationFolder = FilePath.Text;
+                using var throttler = new SemaphoreSlim(4);
+                var probeTasks = toProbe.Select(async item =>
+                {
+                    await throttler.WaitAsync(token);
+                    try
+                    {
+                        DownloadUriInfo? info = await GetUriInfo(item.ParsedUri, token, suppressErrorToast: true);
+                        return (item.RawUrl, item.Key, Info: info);
+                    }
+                    finally
+                    {
+                        throttler.Release();
+                    }
+                }).ToList();
+
+                var results = await Task.WhenAll(probeTasks);
+
+                foreach (var result in results)
+                {
+                    inFlightBatchKeys.Remove(result.Key);
+                    if (token.IsCancellationRequested)
+                        continue;
+
+                    if (result.Info == null)
+                    {
+                        failedCount++;
+                        continue;
+                    }
+
+                    if (IsDuplicateBatchUrl(result.RawUrl, result.Info.Url))
+                    {
+                        duplicateCount++;
+                        continue;
+                    }
+
+                    result.Info.SourceUrl = result.RawUrl;
+                    MultiDownloadList.Add(result.Info);
+                    addedCount++;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                foreach (var item in toProbe)
+                    inFlightBatchKeys.Remove(item.Key);
+            }
+            finally
+            {
+                multiDownloadGrid.AllowDrop = true;
+                DropMessage.AllowDrop = true;
+                DropMessageText.Visibility = Visibility.Visible;
+                DropMessage.Visibility = Visibility.Collapsed;
+                if (MultiDownloadList.Count > 0)
+                    AddDownloadLabel.IsEnabled = true;
+            }
+
+            if (token.IsCancellationRequested)
+                return;
+
+            if (duplicateCount > 0 && addedCount > 0)
+            {
+                ShowNotifyMessage($"Added {addedCount} link(s); {duplicateCount} duplicate URL(s) ignored.", warn: true, duration: 2400);
+            }
+            else if (duplicateCount > 0)
+            {
+                ShowNotifyMessage(
+                    duplicateCount == 1
+                        ? "Duplicate URL ignored (already in batch list)."
+                        : $"{duplicateCount} duplicate URLs ignored (already in batch list).",
+                    warn: true,
+                    duration: 2200);
+            }
+            else if (failedCount > 0 && addedCount == 0)
+            {
+                ShowNotifyMessage("fail to add Download.", true, 1500);
+            }
+            else if (failedCount > 0)
+            {
+                ShowNotifyMessage($"Added {addedCount} link(s); {failedCount} failed to probe.", warn: true, duration: 2200);
+            }
+        }
+
+        private static string ExtractDropText(IDataObject data)
+        {
+            if (data.GetDataPresent(DataFormats.UnicodeText))
+                return data.GetData(DataFormats.UnicodeText) as string ?? string.Empty;
+            if (data.GetDataPresent(DataFormats.Text))
+                return data.GetData(DataFormats.Text) as string ?? string.Empty;
+            return string.Empty;
+        }
+
         string url = "";
         private void multiDownloadGrid_DragEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.UnicodeText))
+            string droppedText = ExtractDropText(e.Data);
+            if (!string.IsNullOrWhiteSpace(droppedText))
             {
-                DropMessage.Visibility = Visibility.Visible;
-                url = (string)e.Data.GetData(DataFormats.UnicodeText);
-            }
-            else if (e.Data.GetDataPresent(DataFormats.Text))
-            {
-                url = (string)e.Data.GetData(DataFormats.Text);
+                url = droppedText;
                 DropMessage.Visibility = Visibility.Visible;
             }
         }
@@ -399,29 +640,14 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         }
         private async void multiDownloadGrid_Drop(object sender, DragEventArgs e)
         {
-            DropMessageText.Visibility = Visibility.Collapsed;
-            multiDownloadGrid.AllowDrop = false;
-            DropMessage.AllowDrop = false;
-            Uri dropUri;
-            if (url != "" && NetworkUtility.isUrl(url, out dropUri))
-            {
-                destinationFolder = FilePath.Text;
-                DownloadUriInfo? remoteInfo = await GetUriInfo(dropUri);
-                if (remoteInfo != null)
-                    MultiDownloadList.Add(remoteInfo);
-
-                else
-                    ShowNotifyMessage("fail to add Download.", true, 1500);
-            }
-            multiDownloadGrid.AllowDrop = true;
-            DropMessage.AllowDrop = true;
-            DropMessageText.Visibility = Visibility.Visible;
-            DropMessage.Visibility = Visibility.Collapsed;
-            if (MultiDownloadList.Count > 0)
-            {
-                AddDownloadLabel.IsEnabled = true;
-            }
+            string droppedText = ExtractDropText(e.Data);
+            if (string.IsNullOrWhiteSpace(droppedText))
+                droppedText = url;
             url = "";
+
+            DropMessage.Visibility = Visibility.Collapsed;
+            List<string> extracted = KeyboardHelper.ExtractUrls(droppedText);
+            await AddUrlsToBatchAsync(extracted);
         }
         #endregion
 
@@ -469,45 +695,57 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 ContentScrollViewer.ScrollToTop();
             }
         }
+        private void EnterMultiLinkMode()
+        {
+            if (linkMultimode)
+                return;
+
+            multiLinkMode.Visibility = Visibility.Collapsed;
+            linkMultimode = true;
+            multiDownloadGrid.Visibility = Visibility.Visible;
+            multiDownloadGrid.Height = 170;
+            Settings.Visibility = Visibility.Collapsed;
+            expanded = false;
+
+            // Move container selector from Advanced directly above Save Folder path
+            AdvancedContainerHost.Content = null;
+            AdvancedContainerHost.Visibility = Visibility.Collapsed;
+            MultiModeContainerHost.Content = ContainmentSettings;
+            MultiModeContainerHost.Visibility = Visibility.Visible;
+
+            PopulateContainersCombo(forMultiLinkMode: true);
+            if (string.IsNullOrWhiteSpace(FilePath.Text))
+            {
+                FilePath.Text = GlobalSupervisor.GeneralSettingsViewModel.DefaultDownloadFolder
+                    ?? IOUtility.GetSystemDownloadFolder()
+                    ?? string.Empty;
+            }
+        }
+
+        private void ExitMultiLinkMode()
+        {
+            if (!linkMultimode)
+                return;
+
+            linkMultimode = false;
+            multiLinkMode.Visibility = Visibility.Visible;
+            multiDownloadGrid.Visibility = Visibility.Collapsed;
+
+            // Move container selector back inside Advanced Options
+            MultiModeContainerHost.Content = null;
+            MultiModeContainerHost.Visibility = Visibility.Collapsed;
+            AdvancedContainerHost.Content = ContainmentSettings;
+            AdvancedContainerHost.Visibility = Visibility.Visible;
+
+            PopulateContainersCombo(forMultiLinkMode: false);
+        }
+
         private void multiLinkMode_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
             if (!linkMultimode)
-            {
-                multiLinkMode.Visibility = Visibility.Collapsed;
-                linkMultimode = true;
-                multiDownloadGrid.Visibility = Visibility.Visible;
-                multiDownloadGrid.Height = 170;
-                Settings.Visibility = Visibility.Collapsed;
-                expanded = false;
-
-                // Move container selector from Advanced directly above Save Folder path
-                AdvancedContainerHost.Content = null;
-                AdvancedContainerHost.Visibility = Visibility.Collapsed;
-                MultiModeContainerHost.Content = ContainmentSettings;
-                MultiModeContainerHost.Visibility = Visibility.Visible;
-
-                PopulateContainersCombo(forMultiLinkMode: true);
-                if (string.IsNullOrWhiteSpace(FilePath.Text))
-                {
-                    FilePath.Text = GlobalSupervisor.GeneralSettingsViewModel.DefaultDownloadFolder
-                        ?? IOUtility.GetSystemDownloadFolder()
-                        ?? string.Empty;
-                }
-            }
+                EnterMultiLinkMode();
             else
-            {
-                linkMultimode = false;
-                multiLinkMode.Visibility = Visibility.Visible;
-                multiDownloadGrid.Visibility = Visibility.Collapsed;
-
-                // Move container selector back inside Advanced Options
-                MultiModeContainerHost.Content = null;
-                MultiModeContainerHost.Visibility = Visibility.Collapsed;
-                AdvancedContainerHost.Content = ContainmentSettings;
-                AdvancedContainerHost.Visibility = Visibility.Visible;
-
-                PopulateContainersCombo(forMultiLinkMode: false);
-            }
+                ExitMultiLinkMode();
         }
 
         private void CloseButton_Click(object sender, MouseButtonEventArgs e)

@@ -434,6 +434,164 @@ namespace HyperDownloadManager.Tests.FileIntegrity
         }
 
         [Fact]
+        public async Task NewDownloadDialog_BatchMultilineAndDuplicateUrlHandling_WorksProperly()
+        {
+            await using var server = new FaultInjectingHttpServer(64 * 1024 + 5);
+            string url1 = server.FileUrl + "?part=very_long_download_file_name_for_horizontal_scroll_check_1.bin";
+            string url2 = server.FileUrl + "?part=very_long_download_file_name_for_horizontal_scroll_check_2.bin";
+
+            await RunOnStaAsync(async () =>
+            {
+                EnsureWpfResourcesLoaded();
+
+                string caseDir = env.CreateCaseDirectory(nameof(NewDownloadDialog_BatchMultilineAndDuplicateUrlHandling_WorksProperly));
+                var snap = SnapshotAndResetManagers();
+
+                try
+                {
+                    await VerifyBatchMultilineAndDuplicatesOnStaAsync(caseDir, url1, url2);
+                }
+                finally
+                {
+                    RestoreManagers(snap.PrevDownloads, snap.PrevContainers, snap.PrevMain, snap.PrevCurrent);
+                }
+            });
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static async Task VerifyBatchMultilineAndDuplicatesOnStaAsync(string caseDir, string url1, string url2)
+        {
+            ContainerViewModel main = ContainerManager.CreateContainer("All", ContainerManager.ContainerMaxCapacity, caseDir);
+            main.IsMain = true;
+            ContainerManager.MainContainer = main;
+            ContainerManager.ChooseContainer(main.Id);
+
+            // Opening with multiline URLs enters multi-link mode and ignores duplicate url1
+            var dialog = new NewDownloadDialog(new[] { url1, url2, url1 }, main);
+            Assert.Equal(System.Windows.Visibility.Visible, dialog.MultiModeContainerHost.Visibility);
+            Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, dialog.multiDataDownloadGrid.HorizontalScrollBarVisibility);
+
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && dialog.MultiDownloadList.Count < 2)
+            {
+                await Task.Delay(50);
+            }
+
+            Assert.Equal(2, dialog.MultiDownloadList.Count);
+            Assert.Contains("duplicate", dialog.alertText.Text, StringComparison.OrdinalIgnoreCase);
+
+            // Dropping the exact same URL again ignores it and informs the user
+            await dialog.AddUrlsToBatchAsync(new[] { url2 });
+            Assert.Equal(2, dialog.MultiDownloadList.Count);
+            Assert.Contains("Duplicate URL ignored", dialog.alertText.Text, StringComparison.OrdinalIgnoreCase);
+
+            dialog.multiDataDownloadGrid.ItemsSource = null;
+            dialog.ConditionDownload.ItemsSource = null;
+            dialog.DataContext = null;
+        }
+
+        [Fact]
+        public void DownloadsList_LongFileName_ExpandsWithWindowResizeWithoutBreakingLayout() => RunOnSta(() =>
+        {
+            EnsureWpfResourcesLoaded();
+
+            string caseDir = env.CreateCaseDirectory(nameof(DownloadsList_LongFileName_ExpandsWithWindowResizeWithoutBreakingLayout));
+            var snap = SnapshotAndResetManagers();
+
+            try
+            {
+                VerifyLongFileNameResizeOnSta(caseDir);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                StaDispatcher.Value.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.SystemIdle);
+            }
+            finally
+            {
+                RestoreManagers(snap.PrevDownloads, snap.PrevContainers, snap.PrevMain, snap.PrevCurrent);
+            }
+        });
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void VerifyLongFileNameResizeOnSta(string caseDir)
+        {
+            var originalDownloadsRef = DownloadManager.DownloadViewModels;
+            var originalContainersRef = ContainerManager.Containers;
+            DownloadManager.DownloadViewModels = new System.Collections.ObjectModel.ObservableCollection<DownloadViewModel>();
+            ContainerManager.Containers = new System.Collections.ObjectModel.ObservableCollection<ContainerViewModel>();
+            try
+            {
+                ContainerViewModel main = ContainerManager.CreateContainer("All", ContainerManager.ContainerMaxCapacity, caseDir);
+                main.IsMain = true;
+                ContainerManager.MainContainer = main;
+                ContainerManager.ChooseContainer(main.Id);
+
+                string longFileName = "very_long_release_distribution_package_v2026_12_08_windows_x64_full_installer_bundle.tar.gz";
+                var dl = DownloadTestEnvironment.CreateModel(
+                    "https://example.com/" + longFileName,
+                    Path.Combine(caseDir, longFileName),
+                    10 * 1024 * 1024,
+                    resumable: true,
+                    connections: 4);
+                dl.Serialized_id = new BsonValue(Guid.NewGuid());
+                main.AddDownload(dl);
+
+                var page = new HyperDownloadManager.Views.Downloads();
+                var win = new Window
+                {
+                    Width = 900,
+                    Height = 600,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.None,
+                    Opacity = 0,
+                    Content = new System.Windows.Controls.Frame { Content = page }
+                };
+                win.Show();
+                StaDispatcher.Value.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+
+                var nameTextBlock = FindTextBlockByText(page.downloadscontainer, longFileName);
+                Assert.NotNull(nameTextBlock);
+                Assert.True(double.IsPositiveInfinity(nameTextBlock!.MaxWidth));
+                double narrowWidth = nameTextBlock.ActualWidth;
+
+                win.Width = 1600;
+                StaDispatcher.Value.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+
+                double wideWidth = nameTextBlock.ActualWidth;
+                Assert.True(wideWidth > 360, $"Expected filename width > 360 at 1600px window width, got {wideWidth:F1}");
+                Assert.True(wideWidth > narrowWidth, $"Expected filename to expand on window resize ({narrowWidth:F1} -> {wideWidth:F1})");
+
+                page.ContainerTabsControl.ItemsSource = null;
+                page.downloadscontainer.ItemsSource = null;
+                page.DataContext = null;
+                win.Content = null;
+                win.Close();
+            }
+            finally
+            {
+                DownloadManager.DownloadViewModels = originalDownloadsRef;
+                ContainerManager.Containers = originalContainersRef;
+            }
+        }
+
+        private static System.Windows.Controls.TextBlock? FindTextBlockByText(DependencyObject root, string targetText)
+        {
+            int count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is System.Windows.Controls.TextBlock tb && tb.Text == targetText)
+                    return tb;
+
+                var found = FindTextBlockByText(child, targetText);
+                if (found != null)
+                    return found;
+            }
+            return null;
+        }
+
+        [Fact]
         public void NewDownloadDialog_MultiLinkMode_MovesContainerSelectorAboveSavePath_AndSettingsPagesInitialize() => RunOnSta(() =>
         {
             EnsureWpfResourcesLoaded();
