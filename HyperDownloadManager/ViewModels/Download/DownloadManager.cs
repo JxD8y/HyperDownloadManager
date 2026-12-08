@@ -227,8 +227,10 @@ namespace HyperDownloadManager.ViewModels.Download
                 BsonValue? sId = viewModel.Serialized_id;
                 if (sId == null)
                     throw new Exception("download doesn't exist in database");
-                if (viewModel.Container != null)
+                if (viewModel.Container != null && !viewModel.Container.IsMain)
                     viewModel.Container.DeleteDownload(viewModel);
+
+                ContainerManager.MainContainer?.RemoveCombinedViewNode(viewModel);
 
                 RemoveDownload(sId);
                 lock (IndexLock)
@@ -287,8 +289,30 @@ namespace HyperDownloadManager.ViewModels.Download
             ContainerViewModel? owner = downloadViewModel.Container;
             if (owner != null)
             {
-                owner.OnNodeStateChanged(downloadViewModel.LastContainerCountState, state);
-                downloadViewModel.LastContainerCountState = state;
+                if (owner.IsMain)
+                {
+                    owner.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                    downloadViewModel.LastMainContainerCountState = state;
+                }
+                else
+                {
+                    owner.OnNodeStateChanged(downloadViewModel.LastContainerCountState, state);
+                    downloadViewModel.LastContainerCountState = state;
+                    ContainerManager.MainContainer?.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                    downloadViewModel.LastMainContainerCountState = state;
+                }
+            }
+            else if (ContainerManager.MainContainer != null)
+            {
+                ContainerManager.MainContainer.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                downloadViewModel.LastMainContainerCountState = state;
+            }
+
+            if (state == DownloadState.Completed || state == DownloadState.Paused || state == DownloadState.Error)
+            {
+                owner?.RefreshProgress();
+                if (owner != ContainerManager.MainContainer)
+                    ContainerManager.MainContainer?.RefreshProgress();
             }
 
             void ApplyCollections()
@@ -425,6 +449,10 @@ namespace HyperDownloadManager.ViewModels.Download
                             }
                             DownloadViewModels.Add(downloadViewModel);
                             downloadViewModel.Container.ImportLoadedDownload(downloadViewModel);
+                            if (!downloadViewModel.Container.IsMain)
+                            {
+                                ContainerManager.MainContainer?.AddCombinedViewNode(downloadViewModel);
+                            }
                             SetTriggers(downloadViewModel);
                         }
                         else

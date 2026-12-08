@@ -177,9 +177,12 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="10"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <HDMControls:LabelTextBox Grid.Column="0" x:Name="maxDownload" IsNumericalInput="True" Minimum="1" HelperContent="Max Download Count" Text="{Binding MaxCapacity, Mode=OneTime}"/>
                             <HDMControls:LabelTextBox Grid.Column="2" x:Name="maxFileSize" IsNumericalInput="True" Minimum="0" Text="{Binding MaxOccupied, Mode=OneTime}" HelperContent="Max Total Size (GB)"/>
+                            <HDMControls:LabelTextBox Grid.Column="4" x:Name="maxSpeed" IsNumericalInput="True" Minimum="0" Text="{Binding SpeedLimit, Mode=OneTime}" HelperContent="Max Speed (KB/s)" ToolTip="0 indicates no speed limit"/>
                         </Grid>
                     </StackPanel>
                 </StackPanel>

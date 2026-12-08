@@ -1,21 +1,21 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System;
 
 namespace HyperDownloadManager.ViewModels.Download.Container.Condition
 {
-    public class AbsoluteTimeContainerStartCondition:ContainerStartCondition
+    public class AbsoluteTimeContainerStartCondition : ContainerStartCondition
     {
         public DateTime StartAt { get; set; }
+
         public AbsoluteTimeContainerStartCondition(DateTime startAt)
         {
             StartAt = startAt;
         }
+
+        public override DateTime? GetTargetTriggerTime() => StartAt;
+
         public override bool Ready(ContainerViewModel viewModel)
         {
-            return StartAt < DateTime.Now;
+            return DateTime.Now >= StartAt;
         }
     }
 }

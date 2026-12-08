@@ -37,6 +37,7 @@ namespace HyperDownloadManager.ViewModels.Download
         public ConfigViewModel? ConfigViewModel { get; set; }
         internal DownloadState? LastCollectionBucket { get; set; }
         internal DownloadState? LastContainerCountState { get; set; }
+        internal DownloadState? LastMainContainerCountState { get; set; }
         #region Pages
         [BsonIgnore]
         public DownloadDetailView? DetailPage { get; set; }
@@ -212,7 +213,7 @@ namespace HyperDownloadManager.ViewModels.Download
         [BsonIgnore]
         public float CurrentPercent { get { return _CurrentPercent; } set { _CurrentPercent = value; OnPropertyChanged(); } }
 
-        private DownloadState _CurrentState;
+        private DownloadState _CurrentState = DownloadState.Paused;
         [BsonIgnore]
         public DownloadState CurrentState { get { return _CurrentState; } set { _CurrentState = value; OnPropertyChanged(); } }
 

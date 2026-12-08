@@ -110,6 +110,8 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                 container.Description = viewModel.Description;
                 container.MaxCapacity = viewModel.MaxCapacity;
                 container.MaxOccupied = viewModel.MaxOccupied;
+                container.SpeedLimit = viewModel.SpeedLimit;
+                container.StartConditionInfo = viewModel.StartConditionInfo ?? new Condition.ContainerStartConditionInfo(ContainerStartMode.Instant);
                 container.Serialized_id = viewModel.Serialized_id;
                 container.CreationTime = viewModel.CreationTime;
                 if (container.IsMain)
@@ -160,11 +162,16 @@ namespace HyperDownloadManager.ViewModels.Download.Container
         {
             if (Containers.Contains(container))
             {
+                container.CancelSchedule();
                 using (LitedbSync.BeginBatch())
                 {
                     if (!RemoveDownloads)
                     {
-                        MainContainer.AddRangeNodes(container.Nodes);
+                        foreach (DownloadViewModel node in container.Nodes.ToList())
+                        {
+                            container.DeleteDownload(node);
+                            MainContainer?.AddCombinedViewNode(node);
+                        }
                     }
                     else
                     {
@@ -184,11 +191,16 @@ namespace HyperDownloadManager.ViewModels.Download.Container
             ContainerViewModel container = GetContainer(Id);
             if (Containers.Contains(container))
             {
+                container.CancelSchedule();
                 using (LitedbSync.BeginBatch())
                 {
                     if (!RemoveDownloads)
                     {
-                        MainContainer.AddRangeNodes(container.Nodes);
+                        foreach (DownloadViewModel node in container.Nodes.ToList())
+                        {
+                            container.DeleteDownload(node);
+                            MainContainer?.AddCombinedViewNode(node);
+                        }
                     }
                     else
                     {
@@ -246,10 +258,22 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                     : null;
                 if (_container != null)
                 {
-                    bool deleted = _container.DeleteDownload(download);
-                    if (!deleted)
-                        download.ContainerId = -1;
-                    container.AddDownload(download, true);
+                    if (!_container.IsMain)
+                    {
+                        bool deleted = _container.DeleteDownload(download);
+                        if (!deleted)
+                            download.ContainerId = -1;
+                    }
+                    if (!container.IsMain)
+                    {
+                        container.AddDownload(download, true);
+                    }
+                    else
+                    {
+                        download.ContainerId = container.Id;
+                        container.AddCombinedViewNode(download);
+                        DownloadManager.UpdateDownload(download);
+                    }
                 }
                 else
                 {
@@ -339,6 +363,26 @@ namespace HyperDownloadManager.ViewModels.Download.Container
                         {
                             MainContainer = viewModel;
                             ChooseContainer(viewModel.Id);
+                        }
+                        else if (viewModel.StartConditionInfo.StartMode == ContainerStartMode.AbsoluteTime)
+                        {
+                            if (viewModel.StartConditionInfo.StartIn > DateTime.Now)
+                                viewModel.ArmSchedule();
+                            else
+                            {
+                                viewModel.StartConditionInfo.StartMode = ContainerStartMode.Instant;
+                                UpdateContainer(viewModel);
+                            }
+                        }
+                        else if (viewModel.StartConditionInfo.StartMode == ContainerStartMode.RelativeTime)
+                        {
+                            if (viewModel.StartConditionInfo.StartAt > TimeSpan.Zero)
+                                viewModel.ArmSchedule();
+                            else
+                            {
+                                viewModel.StartConditionInfo.StartMode = ContainerStartMode.Instant;
+                                UpdateContainer(viewModel);
+                            }
                         }
                     }
                 }

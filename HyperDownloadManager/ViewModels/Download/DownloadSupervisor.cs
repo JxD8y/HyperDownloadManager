@@ -1330,7 +1330,12 @@ namespace HyperDownloadManager.ViewModels.Download
                 if (workers.Length == 0)
                     return;
 
-                long speedLimitKb = this.model.ConfigViewModel?.SpeedLimit ?? 0;
+                long downloadLimitKb = this.model.ConfigViewModel?.SpeedLimit ?? 0;
+                var ownerContainer = this.model.Container;
+                long containerLimitKb = (ownerContainer != null && !ownerContainer.IsMain) ? ownerContainer.SpeedLimit : 0;
+                long speedLimitKb = (downloadLimitKb > 0 && containerLimitKb > 0)
+                    ? Math.Min(downloadLimitKb, containerLimitKb)
+                    : Math.Max(downloadLimitKb, containerLimitKb);
                 long userCapBytesPerSec = speedLimitKb > 0 ? UnitConverter.ConvertToByte(Unit.Kb, speedLimitKb) : 0;
 
                 // If the user's configured speed cap is actively throttling throughput, do not treat it as a slow server.

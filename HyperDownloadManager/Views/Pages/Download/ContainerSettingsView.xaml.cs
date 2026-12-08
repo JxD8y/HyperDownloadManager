@@ -80,14 +80,29 @@ namespace HyperDownloadManager.Views.Pages.Download
         #endregion
         private void Save_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
         {
-            if (!ContainerViewModel.ValidateName(name.Text,model.Name))
+            if (!ContainerViewModel.ValidateName(name.Text, model.Name))
             {
                 ShowNotifyMessage("Name is not valid", true, 1500);
                 return;
             }
-            if (Convert.ToInt32(maxDownload.Text) < selectedDownloads.Count)
+            if (!int.TryParse(maxDownload.Text, out int maxCap) || maxCap < 1)
+            {
+                ShowNotifyMessage("Max download count must be at least 1.", true, 1500);
+                return;
+            }
+            if (maxCap < selectedDownloads.Count)
             {
                 ShowNotifyMessage("you selected more download than the Container Capacity.", true, 1500);
+                return;
+            }
+            if (!int.TryParse(maxFileSize.Text, out int maxSize))
+            {
+                ShowNotifyMessage("Invalid max total size.", true, 1500);
+                return;
+            }
+            if (!long.TryParse(maxSpeed.Text, out long speedLimit) || speedLimit < 0)
+            {
+                ShowNotifyMessage("Max speed must be 0 or greater.", true, 1500);
                 return;
             }
             if (!ContainerViewModel.ValidateDescription(Description.Text))
@@ -102,49 +117,54 @@ namespace HyperDownloadManager.Views.Pages.Download
             }
             if (StartConditionCombo.SelectedIndex == 1)
             {
-                if (TimerDownload.Value == TimeSpan.Zero)
+                if (TimerDownload.Value == null || TimerDownload.Value <= TimeSpan.Zero)
                 {
-                    ShowNotifyMessage("cannot schedule for this time", true);
+                    ShowNotifyMessage("Timer delay must be greater than 00:00:00", true);
                     return;
                 }
             }
             else if (StartConditionCombo.SelectedIndex == 2)
             {
-                if (model.CreationTime >= DatePicker.Value)
+                if (DatePicker.Value == null || DatePicker.Value <= DateTime.Now)
                 {
-                    ShowNotifyMessage("cannot schedule for this time", true);
+                    ShowNotifyMessage("Scheduled date/time must be in the future", true);
                     return;
                 }
             }
+
             model.Name = name.Text;
             model.Description = Description.Text;
-            model.MaxCapacity = Convert.ToInt32(maxDownload.Text);
-            model.MaxOccupied = Convert.ToInt32(maxFileSize.Text);
+            model.MaxCapacity = maxCap;
+            model.MaxOccupied = maxSize;
+            model.SpeedLimit = speedLimit;
             model.Path = path.Text;
-            if (model.ClearNodes())
-                model.AddRangeNodes(selectedDownloads);
 
-            if (StartConditionCombo.SelectedIndex == 1)
+            using (HyperDownloadManager.Repository.LitedbSync.BeginBatch())
             {
-                model.StartConditionInfo.StartMode = ContainerStartMode.RelativeTime;
-                model.StartConditionInfo.StartAt = TimerDownload.Value ?? DateTime.Now.TimeOfDay;
-            }
-            else if (StartConditionCombo.SelectedIndex == 2)
-            {
-                model.StartConditionInfo.StartMode = ContainerStartMode.AbsoluteTime;
-                model.StartConditionInfo.StartIn = DatePicker.Value ?? DateTime.Now;
+                if (model.ClearNodes())
+                    model.AddRangeNodes(selectedDownloads);
 
-            }
-            else
-            {
-                model.StartConditionInfo.StartMode = ContainerStartMode.Instant;
-            }
-            ContainerManager.UpdateContainer(model);
+                if (StartConditionCombo.SelectedIndex == 1)
+                {
+                    model.StartConditionInfo.StartMode = ContainerStartMode.RelativeTime;
+                    model.StartConditionInfo.StartAt = TimerDownload.Value ?? TimeSpan.FromMinutes(1);
+                    model.ArmSchedule();
+                }
+                else if (StartConditionCombo.SelectedIndex == 2)
+                {
+                    model.StartConditionInfo.StartMode = ContainerStartMode.AbsoluteTime;
+                    model.StartConditionInfo.StartIn = DatePicker.Value ?? DateTime.Now.AddMinutes(1);
+                    model.ArmSchedule();
+                }
+                else
+                {
+                    model.CancelSchedule();
+                }
 
-            if (model.StartConditionInfo.StartMode != ContainerStartMode.Instant)
-                model.StartAllDownload();
+                ContainerManager.UpdateContainer(model);
+            }
 
-            ShowNotifyMessage("Container settings updated", false, 3000);
+            ShowNotifyMessage("Container settings updated", false, 2000);
         }
 
         private void Reset_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

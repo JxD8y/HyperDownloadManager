@@ -33,63 +33,55 @@
             </Setter>
         </Style>
 
-        <!-- Primary CTA Button Style matching Toolbar Capsules -->
+        <!-- Minimal Header Primary CTA Button Style -->
         <Style x:Key="NewDownloadButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="Padding" Value="6,0,9,0"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="9,0,10,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
-            <Setter Property="Background" Value="{DynamicResource BoxBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="RootBorder"
                                 Height="{TemplateBinding Height}"
-                                CornerRadius="10"
+                                CornerRadius="7"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border x:Name="IconBadge"
-                                        Width="26"
-                                        Height="26"
-                                        CornerRadius="7"
-                                        Background="{DynamicResource AccentSoftBrush}"
-                                        Margin="0,0,8,0">
-                                    <xico:PackIconMaterial x:Name="PlusIcon"
-                                                           Kind="Plus"
-                                                           Width="15"
-                                                           Height="15"
-                                                           Foreground="{DynamicResource PrimaryBrush}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"/>
-                                </Border>
-                                <TextBlock Text="New Download"
-                                           FontSize="12.5"
+                                <xico:PackIconMaterial x:Name="PlusIcon"
+                                                       Kind="Plus"
+                                                       Width="12"
+                                                       Height="12"
+                                                       Foreground="{TemplateBinding Foreground}"
+                                                       Margin="0,0,5,0"
+                                                       VerticalAlignment="Center"/>
+                                <TextBlock x:Name="BtnLabel"
+                                           Text="New Download"
+                                           FontSize="11.5"
                                            FontWeight="SemiBold"
                                            Foreground="{TemplateBinding Foreground}"
                                            VerticalAlignment="Center"/>
-                                <Border Style="{StaticResource KbdHintBorder}" Margin="7,0,0,0" Padding="4,1">
-                                    <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+N" FontSize="9.5"/>
-                                </Border>
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
-                                <Setter TargetName="IconBadge" Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource PrimaryBrush}"/>
                                 <Setter TargetName="PlusIcon" Property="Foreground" Value="White"/>
+                                <Setter TargetName="BtnLabel" Property="Foreground" Value="White"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
-                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.9"/>
+                                <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter TargetName="PlusIcon" Property="Foreground" Value="White"/>
+                                <Setter TargetName="BtnLabel" Property="Foreground" Value="White"/>
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.88"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="RootBorder" Property="Opacity" Value="0.45"/>
@@ -311,68 +303,80 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Iconic Unified Command Bar -->
-        <Grid x:Name="TopGrid" Grid.Row="0" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
+            <!-- Header & Container Chrome-Tabs + Command Bar -->
+        <Grid x:Name="TopGrid" Grid.Row="0" Margin="0,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-            <!-- Left: Brand/Container Workspace + Primary CTA + Contextual Selection Actions -->
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- Signature HDM Container Workspace Pill -->
-                <Border Background="{DynamicResource BoxBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Height="38"
-                        Padding="4,0,8,0"
-                        Margin="0,0,8,0"
-                        ToolTip="Switch Container (Ctrl+C)">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- App Emblem Badge -->
-                        <Border Width="28" Height="28" CornerRadius="7" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,6,0" VerticalAlignment="Center">
-                            <xico:PackIconMaterial Kind="Flash" Width="15" Height="15" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+            <!-- Chrome-Style Container Tab Strip + Far-Right Search & Filter Dock -->
+            <Grid Grid.Row="0" Margin="8,0,6,0" Panel.ZIndex="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-                        <!-- Container Selector (Seamless borderless inside capsule) -->
-                        <ComboBox Style="{DynamicResource buttoncombo}"
-                                  x:Name="ContainerCombo"
-                                  SelectionChanged="ContainerCombo_SelectionChanged"
-                                  MinWidth="105"
-                                  MaxWidth="175"
-                                  Height="30"
-                                  MinHeight="30"
-                                  SelectedIndex="0"
-                                  ToolTip="Select Container (Ctrl+C to cycle)"
-                                  ItemsSource="{Binding}">
-                            <ComboBox.Tag>
-                                <Button Style="{DynamicResource PrimaryButton}" x:Name="containerAdd" Click="containerAdd_Click" ToolTip="Create New Container (Ctrl+Shift+N)">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="Add New Container" Foreground="White" Margin="0,0,6,0"/>
-                                        <Border Style="{StaticResource KbdHintAccentBorder}" Padding="4,1">
-                                            <TextBlock Style="{StaticResource KbdHintAccentText}" Text="Ctrl+Shift+N" FontSize="9"/>
-                                        </Border>
-                                    </StackPanel>
-                                </Button>
-                            </ComboBox.Tag>
-                            <ComboBox.ItemTemplate>
+                <ScrollViewer Grid.Column="0"
+                              x:Name="ContainerTabsScroller"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled"
+                              PreviewMouseWheel="ContainerTabsScroller_PreviewMouseWheel">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <ItemsControl x:Name="ContainerTabsControl">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <StackPanel Orientation="Horizontal">
-                                        <xico:PackIconBootstrapIcons Kind="Stack" Width="12" Height="12" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                                        <StackPanel.ContextMenu>
+                                    <Border x:Name="TabRoot"
+                                            Tag="{Binding Id}"
+                                            MinWidth="116"
+                                            MaxWidth="210"
+                                            Height="36"
+                                            Margin="0,0,4,0"
+                                            CornerRadius="9,9,0,0"
+                                            BorderThickness="1,1,1,0"
+                                            Cursor="Hand"
+                                            SnapsToDevicePixels="True"
+                                            MouseLeftButtonDown="ContainerTab_MouseLeftButtonDown">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource SecondaryBrush}"/>
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsCurrentContainer}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource BoxBrush}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                                        <Setter Property="Margin" Value="0,0,4,-1"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+
+                                        <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem x:Name="ContainerRunAllMenuItem" Click="ContainerRunAllMenuItem_Click" Tag="{Binding Id}">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
                                                             <xico:PackIconMaterial Kind="PlayCircleOutline" Width="15" Height="15" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="Run All Downloads" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="Start All Downloads" VerticalAlignment="Center"/>
                                                         </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
-                                                <Separator/>
+                                                <MenuItem x:Name="ContainerPauseAllMenuItem" Click="ContainerPauseAllMenuItem_Click" Tag="{Binding Id}">
+                                                    <MenuItem.Header>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <xico:PackIconMaterial Kind="PauseCircleOutline" Width="15" Height="15" Foreground="{DynamicResource WarningBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="Stop All Downloads" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </MenuItem.Header>
+                                                </MenuItem>
+                                                <Separator Visibility="{Binding IsMain, Converter={StaticResource BooltoReverseVisiblity}}"/>
                                                 <MenuItem Visibility="{Binding IsMain, Converter={StaticResource BooltoReverseVisiblity}}" x:Name="ContainerSettingMenuItem" Click="ContainerSettingMenuItem_Click" Tag="{Binding Id}">
                                                     <MenuItem.Header>
                                                         <StackPanel Orientation="Horizontal">
@@ -390,238 +394,507 @@
                                                     </MenuItem.Header>
                                                 </MenuItem>
                                             </ContextMenu>
-                                        </StackPanel.ContextMenu>
-                                    </StackPanel>
+                                        </Border.ContextMenu>
+
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="2.5"/>
+                                                <RowDefinition Height="*"/>
+                                                <RowDefinition Height="2.5"/>
+                                            </Grid.RowDefinitions>
+
+                                            <!-- Top Active Tab Accent Indicator -->
+                                            <Border Grid.Row="0" Margin="8,0" CornerRadius="0,0,2,2">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="Transparent"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsCurrentContainer}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                            <MultiDataTrigger>
+                                                                <MultiDataTrigger.Conditions>
+                                                                    <Condition Binding="{Binding IsCurrentContainer}" Value="True"/>
+                                                                    <Condition Binding="{Binding IsNonMain}" Value="True"/>
+                                                                </MultiDataTrigger.Conditions>
+                                                                <Setter Property="Background" Value="{DynamicResource MergeBrush}"/>
+                                                            </MultiDataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+
+                                            <!-- Tab Content -->
+                                            <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,10,0">
+                                                <xico:PackIconBootstrapIcons Kind="LayersFill"
+                                                                             Width="12" Height="12"
+                                                                             Foreground="{DynamicResource PrimaryBrush}"
+                                                                             VerticalAlignment="Center"
+                                                                             Margin="0,0,6,0"
+                                                                             Visibility="{Binding IsMain, Converter={StaticResource BooltoVisiblity}}"/>
+                                                <xico:PackIconBootstrapIcons Kind="Stack"
+                                                                             Width="12" Height="12"
+                                                                             Foreground="{DynamicResource MergeBrush}"
+                                                                             VerticalAlignment="Center"
+                                                                             Margin="0,0,6,0"
+                                                                             Visibility="{Binding IsNonMain, Converter={StaticResource BooltoVisiblity}}"/>
+
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="12.5"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           MaxWidth="110"
+                                                           VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundBrush}"/>
+                                                            <Setter Property="FontWeight" Value="Medium"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsCurrentContainer}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ForegroundBrush}"/>
+                                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+
+                                                <!-- Active Green Dot -->
+                                                <Ellipse Width="6" Height="6"
+                                                         Fill="{DynamicResource SuccessBrush}"
+                                                         VerticalAlignment="Center"
+                                                         Margin="6,0,0,0"
+                                                         Visibility="{Binding HasActiveDownloads, Converter={StaticResource BooltoVisiblity}}"/>
+
+                                                <!-- Mini Speed Limit Indicator -->
+                                                <xico:PackIconMaterial Kind="Speedometer"
+                                                                       Width="11" Height="11"
+                                                                       Foreground="{DynamicResource WarningBrush}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="5,0,0,0"
+                                                                       Visibility="{Binding HasSpeedLimit, Converter={StaticResource BooltoVisiblity}}"
+                                                                       ToolTip="{Binding SpeedLimitText}"/>
+
+                                                <!-- Mini Schedule Indicator -->
+                                                <xico:PackIconMaterial Kind="ClockOutline"
+                                                                       Width="11" Height="11"
+                                                                       Foreground="{DynamicResource PrimaryBrush}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="4,0,0,0"
+                                                                       Visibility="{Binding IsScheduled, Converter={StaticResource BooltoVisiblity}}"
+                                                                       ToolTip="{Binding ScheduleStatusText}"/>
+
+                                                <!-- Count Pill -->
+                                                <Border CornerRadius="6"
+                                                        Background="{DynamicResource SecondaryBrush}"
+                                                        Padding="5,1"
+                                                        Margin="6,0,0,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding TotalCount}"
+                                                               FontFamily="{DynamicResource MonoFont}"
+                                                               FontSize="10"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource MutedForegroundBrush}"/>
+                                                </Border>
+                                            </StackPanel>
+
+                                            <!-- Per-Tab Global Progress Bar -->
+                                            <ProgressBar Grid.Row="2"
+                                                         Minimum="0"
+                                                         Maximum="100"
+                                                         Value="{Binding OverallProgress, Mode=OneWay}"
+                                                         Height="2.5"
+                                                         Margin="6,0"
+                                                         Background="Transparent"
+                                                         IsHitTestVisible="False">
+                                                <ProgressBar.Style>
+                                                    <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsNonMain}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource MergeBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ProgressBar.Style>
+                                            </ProgressBar>
+                                        </Grid>
+                                    </Border>
                                 </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
-                        <Border Width="1" Height="16" Background="{DynamicResource BorderBrush}" Margin="8,0"/>
-
-                        <!-- Live Container Stats -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="Active / Paused in Container">
-                            <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                            <Label Content="{Binding Actives}" Padding="0" Margin="0,0,8,0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                            <Ellipse Width="6" Height="6" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                            <Label Content="{Binding Paused}" Padding="0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
-                        </StackPanel>
-
-                        <Border Style="{StaticResource KbdHintBorder}" Margin="7,0,0,0" Padding="4,1" ToolTip="Cycle Containers (Ctrl+C)">
-                            <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+C" FontSize="9.5"/>
-                        </Border>
+                        <!-- Chrome '+' New Container Button -->
+                        <Button x:Name="containerAdd"
+                                Click="containerAdd_Click"
+                                Width="30"
+                                Height="30"
+                                Padding="0"
+                                Margin="2,0,0,3"
+                                Style="{DynamicResource GhostButton}"
+                                VerticalAlignment="Bottom"
+                                ToolTip="Create New Container (Ctrl+Shift+N) • Cycle Tabs (Ctrl+C)">
+                            <xico:PackIconMaterial Kind="Plus" Width="16" Height="16" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                        </Button>
                     </StackPanel>
-                </Border>
+                </ScrollViewer>
 
-                <!-- Primary CTA: New Download -->
-                <Button x:Name="addNew"
-                        Style="{StaticResource NewDownloadButtonStyle}"
-                        Click="addNew_Click"
-                        ToolTip="Add New Download (Ctrl+N)"
-                        AutomationProperties.Name="New Download"/>
-
-                <!-- Contextual Selection Capsule (Visible only when a download is selected) -->
-                <Border CornerRadius="10"
+                <!-- Far-Right: Unified Search + Filter Dock matching Chrome Tab Bar -->
+                <Border Grid.Column="1"
+                        CornerRadius="8"
                         Background="{DynamicResource BoxBrush}"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
-                        Height="38"
-                        Padding="4"
-                        Margin="8,0,0,0"
-                        Visibility="{Binding ElementName=DelDownload, Path=IsEnabled, Converter={StaticResource BooltoVisiblity}}">
+                        Height="30"
+                        Padding="8,0,3,0"
+                        Margin="10,0,0,5"
+                        VerticalAlignment="Bottom">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="stateButton"
-                                Background="Transparent"
-                                CornerRadius="7"
-                                Width="30"
-                                Height="30"
-                                Cursor="Hand"
-                                MouseLeftButtonDown="stateButton_MouseLeftButtonDown"
-                                ToolTip="Resume / Pause Selected (Space)">
-                            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <xico:PackIconMaterial Kind="Pause" Width="16" Height="16" x:Name="PauseButton" Foreground="{DynamicResource WarningBrush}"/>
-                                <xico:PackIconMaterial Kind="Play" Width="16" Height="16" x:Name="PlayButton" Foreground="{DynamicResource SuccessBrush}" Visibility="{Binding ElementName=PauseButton, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"/>
-                            </Grid>
-                        </Border>
+                        <!-- Embedded Search Input -->
+                        <Grid Width="145" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                        <Border x:Name="DelDownload"
-                                Background="Transparent"
-                                CornerRadius="7"
-                                Width="30"
-                                Height="30"
-                                Margin="2,0,0,0"
+                            <xico:PackIconMaterial Grid.Column="0"
+                                                   Kind="Magnify"
+                                                   Width="13.5"
+                                                   Height="13.5"
+                                                   Foreground="{DynamicResource MutedForegroundBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0"
+                                                   Cursor="Hand"
+                                                   x:Name="searchDownload"
+                                                   ToolTip="Focus Search (Ctrl+F)"
+                                                   MouseLeftButtonDown="searchDownload_MouseLeftButtonDown"/>
+
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="SearchPlaceholder"
+                                           Text="Search..."
+                                           Foreground="{DynamicResource MutedForegroundBrush}"
+                                           FontSize="12"
+                                           Opacity="0.7"
+                                           IsHitTestVisible="False"
+                                           VerticalAlignment="Center"
+                                           Visibility="{Binding Text, ElementName=SearchBox, Converter={StaticResource StringToVisibilityConverter}}"/>
+                                <TextBox x:Name="SearchBox"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Foreground="{DynamicResource ForegroundBrush}"
+                                         CaretBrush="{DynamicResource PrimaryBrush}"
+                                         SelectionBrush="{DynamicResource PrimaryBrush}"
+                                         FontFamily="{DynamicResource DefaultFont}"
+                                         FontSize="12"
+                                         VerticalContentAlignment="Center"
+                                         ToolTip="Search Downloads (Ctrl+F) • Esc to clear"
+                                         TextChanged="SearchBox_TextChanged"/>
+                            </Grid>
+
+                            <Border Grid.Column="2"
+                                    Style="{StaticResource KbdHintBorder}"
+                                    Padding="4,1"
+                                    Margin="4,0,0,0"
+                                    IsHitTestVisible="False"
+                                    Visibility="{Binding Visibility, ElementName=SearchPlaceholder}">
+                                <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+F" FontSize="9"/>
+                            </Border>
+
+                            <Border Grid.Column="2"
+                                    x:Name="ClearSearchBtn"
+                                    Width="18"
+                                    Height="18"
+                                    CornerRadius="5"
+                                    Background="Transparent"
+                                    Cursor="Hand"
+                                    Visibility="{Binding Visibility, ElementName=SearchPlaceholder, Converter={StaticResource ReverseVisiblity}}"
+                                    MouseLeftButtonDown="ClearSearchBtn_MouseLeftButtonDown"
+                                    ToolTip="Clear search (Esc)">
+                                <xico:PackIconMaterial Kind="Close" Width="11" Height="11" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+
+                        <Border Width="1" Height="14" Background="{DynamicResource BorderBrush}" Margin="6,0,4,0"/>
+
+                        <!-- Docked Filter Cycle Control -->
+                        <Border x:Name="FilterButton"
+                                Height="22"
+                                MinWidth="82"
+                                CornerRadius="6"
+                                Background="{DynamicResource SecondaryBrush}"
+                                Padding="8,0"
                                 Cursor="Hand"
-                                MouseLeftButtonDown="DelDownload_MouseLeftButtonDown"
-                                ToolTip="Delete Selected (Del)">
-                            <xico:PackIconMaterial Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                MouseLeftButtonDown="FilterButton_MouseLeftButtonDown"
+                                ToolTip="Click or press Ctrl+Shift+F to cycle download filter">
+                            <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <StackPanel Visibility="Collapsed" x:Name="AllRunningFilter" Orientation="Horizontal" Background="Transparent">
+                                    <xico:PackIconMaterial Kind="Play" Width="12" Height="12" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Running" FontSize="11.5" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                </StackPanel>
+                                <StackPanel Visibility="Collapsed" x:Name="CompletedFilter" Orientation="Horizontal" Background="Transparent">
+                                    <xico:PackIconMaterial Kind="CheckCircleOutline" Width="12" Height="12" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Completed" FontSize="11.5" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                </StackPanel>
+                                <StackPanel x:Name="PausedFilter" Orientation="Horizontal" Background="Transparent">
+                                    <xico:PackIconMaterial Kind="Pause" Width="12" Height="12" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Paused" FontSize="11.5" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                </StackPanel>
+                                <StackPanel Visibility="Collapsed" x:Name="AllFilter" Orientation="Horizontal" Background="Transparent">
+                                    <xico:PackIconBootstrapIcons Kind="LayersFill" Width="10.5" Height="10.5" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="All" FontSize="11.5" FontWeight="SemiBold" Margin="5,0,0,0"/>
+                                </StackPanel>
+                            </Grid>
                         </Border>
                     </StackPanel>
                 </Border>
-            </StackPanel>
-
-            <!-- Right: Unified Search + Filter Dock -->
-            <Border Grid.Column="2"
-                    CornerRadius="10"
-                    Background="{DynamicResource BoxBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    Height="38"
-                    Padding="10,0,4,0"
-                    VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- Embedded Search Input -->
-                    <Grid Width="170" VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <xico:PackIconMaterial Grid.Column="0"
-                                               Kind="Magnify"
-                                               Width="15"
-                                               Height="15"
-                                               Foreground="{DynamicResource MutedForegroundBrush}"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,7,0"
-                                               Cursor="Hand"
-                                               x:Name="searchDownload"
-                                               ToolTip="Focus Search (Ctrl+F)"
-                                               MouseLeftButtonDown="searchDownload_MouseLeftButtonDown"/>
-
-                        <Grid Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="SearchPlaceholder"
-                                       Text="Search..."
-                                       Foreground="{DynamicResource MutedForegroundBrush}"
-                                       FontSize="12.5"
-                                       Opacity="0.7"
-                                       IsHitTestVisible="False"
-                                       VerticalAlignment="Center"
-                                       Visibility="{Binding Text, ElementName=SearchBox, Converter={StaticResource StringToVisibilityConverter}}"/>
-                            <TextBox x:Name="SearchBox"
-                                     Background="Transparent"
-                                     BorderThickness="0"
-                                     Foreground="{DynamicResource ForegroundBrush}"
-                                     CaretBrush="{DynamicResource PrimaryBrush}"
-                                     SelectionBrush="{DynamicResource PrimaryBrush}"
-                                     FontFamily="{DynamicResource DefaultFont}"
-                                     FontSize="12.5"
-                                     VerticalContentAlignment="Center"
-                                     ToolTip="Search Downloads (Ctrl+F) • Esc to clear"
-                                     TextChanged="SearchBox_TextChanged"/>
-                        </Grid>
-
-                        <Border Grid.Column="2"
-                                Style="{StaticResource KbdHintBorder}"
-                                Padding="4,1"
-                                Margin="4,0,0,0"
-                                IsHitTestVisible="False"
-                                Visibility="{Binding Visibility, ElementName=SearchPlaceholder}">
-                            <TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+F" FontSize="9.5"/>
-                        </Border>
-
-                        <Border Grid.Column="2"
-                                x:Name="ClearSearchBtn"
-                                Width="20"
-                                Height="20"
-                                CornerRadius="5"
-                                Background="Transparent"
-                                Cursor="Hand"
-                                Visibility="{Binding Visibility, ElementName=SearchPlaceholder, Converter={StaticResource ReverseVisiblity}}"
-                                MouseLeftButtonDown="ClearSearchBtn_MouseLeftButtonDown"
-                                ToolTip="Clear search (Esc)">
-                            <xico:PackIconMaterial Kind="Close" Width="12" Height="12" Foreground="{DynamicResource MutedForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </Grid>
-
-                    <Border Width="1" Height="18" Background="{DynamicResource BorderBrush}" Margin="6,0,4,0"/>
-
-                    <!-- Docked Filter Cycle Control -->
-                    <Border x:Name="FilterButton"
-                            Height="30"
-                            MinWidth="88"
-                            CornerRadius="7"
-                            Background="{DynamicResource SecondaryBrush}"
-                            Padding="10,0"
-                            Cursor="Hand"
-                            MouseLeftButtonDown="FilterButton_MouseLeftButtonDown"
-                            ToolTip="Click or press Ctrl+Shift+F to cycle download filter">
-                        <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <StackPanel Visibility="Collapsed" x:Name="AllRunningFilter" Orientation="Horizontal" Background="Transparent">
-                                <xico:PackIconMaterial Kind="Play" Width="13" Height="13" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="Running" FontSize="12" FontWeight="SemiBold" Margin="5,0,0,0"/>
-                            </StackPanel>
-                            <StackPanel Visibility="Collapsed" x:Name="CompletedFilter" Orientation="Horizontal" Background="Transparent">
-                                <xico:PackIconMaterial Kind="CheckCircleOutline" Width="13" Height="13" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="Completed" FontSize="12" FontWeight="SemiBold" Margin="5,0,0,0"/>
-                            </StackPanel>
-                            <StackPanel x:Name="PausedFilter" Orientation="Horizontal" Background="Transparent">
-                                <xico:PackIconMaterial Kind="Pause" Width="13" Height="13" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="Paused" FontSize="12" FontWeight="SemiBold" Margin="5,0,0,0"/>
-                            </StackPanel>
-                            <StackPanel Visibility="Collapsed" x:Name="AllFilter" Orientation="Horizontal" Background="Transparent">
-                                <xico:PackIconBootstrapIcons Kind="LayersFill" Width="11" Height="11" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="All" FontSize="12" FontWeight="SemiBold" Margin="5,0,0,0"/>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-                </StackPanel>
-            </Border>
+            </Grid>
         </Grid>
 
-        <!-- Main Downloads List Surface -->
+        <!-- Main Downloads Workspace Surface (Top Header Corners Unified with Outer Card) -->
         <Border Grid.Row="1"
                 CornerRadius="12"
                 Background="{DynamicResource BoxBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1"
                 FocusVisualStyle="{x:Null}"
-                Padding="6">
+                Padding="0">
             <Grid x:Name="MainDownloadGrid" AllowDrop="True">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- Empty State -->
-                <StackPanel x:Name="addNewNotifier"
-                            Grid.Row="0"
-                            Panel.ZIndex="10"
-                            VerticalAlignment="Center"
-                            HorizontalAlignment="Center"
-                            Visibility="{Binding IsEmpty, Converter={StaticResource BooltoVisiblity}}">
-                    <Border Width="58" Height="58" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,12">
-                        <xico:PackIconMaterial Kind="CloudDownloadOutline" Width="28" Height="28" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <TextBlock Text="No downloads in this container" FontSize="15.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
-                        <TextBlock Text="Click " Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12.5"/>
-                        <TextBlock Text="+ New Download" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold" FontSize="12.5"/>
-                        <TextBlock Text=" or drop a URL anywhere in the window" Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12.5"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,5,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+N"/></Border>
-                        <TextBlock Text="New Download" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,12,0"/>
-                        <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,5,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+V"/></Border>
-                        <TextBlock Text="Paste Clipboard URL" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
-                    </StackPanel>
-                </StackPanel>
+                <!-- Unified Container Header Flush With Top Corners of Download List Card -->
+                <Border Grid.Row="0"
+                        CornerRadius="11,11,0,0"
+                        Background="{DynamicResource BoxBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="12,8"
+                        MinHeight="42"
+                        ToolTip="{Binding Description}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
 
-                <ListBox x:Name="downloadscontainer"
-                         Grid.Row="0"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         Focusable="True"
-                         IsTabStop="True"
-                         FocusVisualStyle="{x:Null}"
-                         SelectionMode="Single"
-                         VirtualizingPanel.IsVirtualizing="True"
-                         VirtualizingPanel.VirtualizationMode="Recycling"
-                         VirtualizingPanel.ScrollUnit="Pixel"
-                         ScrollViewer.CanContentScroll="True"
-                         ScrollViewer.VerticalScrollBarVisibility="Auto"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         PreviewMouseLeftButtonDown="DownloadScroller_PreviewMouseLeftButtonDown"
-                         Padding="2">
+                        <!-- Left: New Download Primary CTA + Speed Limit & Schedule Chips -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Primary CTA: Minimal Header New Download Button -->
+                            <Button x:Name="addNew"
+                                    Style="{StaticResource NewDownloadButtonStyle}"
+                                    Click="addNew_Click"
+                                    ToolTip="Add New Download (Ctrl+N)"
+                                    AutomationProperties.Name="New Download"/>
+
+                            <!-- Compact Container Speed Limit Chip -->
+                            <Border Height="22"
+                                    CornerRadius="6"
+                                    Background="{DynamicResource WarningSoftBrush}"
+                                    BorderBrush="{DynamicResource WarningBrush}"
+                                    BorderThickness="1"
+                                    Padding="6,0"
+                                    Margin="8,0,0,0"
+                                    Cursor="Hand"
+                                    MouseLeftButtonDown="ActiveContainerSettings_Click"
+                                    Visibility="{Binding HasSpeedLimit, Converter={StaticResource BooltoVisiblity}}"
+                                    ToolTip="Container speed limitation active — click to edit Container Settings">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <xico:PackIconMaterial Kind="Speedometer" Width="11.5" Height="11.5" Foreground="{DynamicResource WarningBrush}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding SpeedLimitText}" FontFamily="{DynamicResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Compact Container Schedule Chip -->
+                            <Border Height="22"
+                                    CornerRadius="6"
+                                    Background="{DynamicResource AccentSoftBrush}"
+                                    BorderBrush="{DynamicResource PrimaryBrush}"
+                                    BorderThickness="1"
+                                    Padding="6,0"
+                                    Margin="6,0,0,0"
+                                    Visibility="{Binding IsScheduled, Converter={StaticResource BooltoVisiblity}}"
+                                    ToolTip="Container start schedule active">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <xico:PackIconMaterial Kind="ClockOutline" Width="11.5" Height="11.5" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding ScheduleStatusText}" FontFamily="{DynamicResource MonoFont}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,4,0"/>
+                                    <Label Style="{DynamicResource ButtonicLabel}"
+                                           Width="16" Height="16"
+                                           Content="{xico:Material Kind=Close, Width=10, Height=10}"
+                                           Foreground="{DynamicResource PrimaryBrush}"
+                                           MouseLeftButtonDown="CancelContainerSchedule_Click"
+                                           ToolTip="Cancel schedule"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Middle: Minimal Start All / Stop All Actions (Custom Containers Only) -->
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    Margin="8,0"
+                                    Visibility="{Binding IsNonMain, Converter={StaticResource BooltoVisiblity}}">
+                            <Button x:Name="ContainerStartAllBtn"
+                                    Click="ContainerStartAllBtn_Click"
+                                    Style="{DynamicResource GhostButton}"
+                                    Height="26"
+                                    Padding="8,2"
+                                    ToolTip="Start all downloads in this container">
+                                <StackPanel Orientation="Horizontal">
+                                    <xico:PackIconMaterial Kind="Play" Width="12" Height="12" Foreground="{DynamicResource SuccessBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Start All" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                </StackPanel>
+                            </Button>
+                            <Border Width="1" Height="12" Background="{DynamicResource BorderBrush}" Margin="3,0" VerticalAlignment="Center"/>
+                            <Button x:Name="ContainerStopAllBtn"
+                                    Click="ContainerStopAllBtn_Click"
+                                    Style="{DynamicResource GhostButton}"
+                                    Height="26"
+                                    Padding="8,2"
+                                    ToolTip="Stop all active downloads in this container">
+                                <StackPanel Orientation="Horizontal">
+                                    <xico:PackIconMaterial Kind="Stop" Width="12" Height="12" Foreground="{DynamicResource WarningBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Stop All" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundBrush}"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- Right: Selection Quick Actions (if selected), Progress Bar, Container Settings, Active/Paused Counters -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <!-- Contextual Selection Capsule (Visible only when a download is selected) -->
+                            <Border CornerRadius="7"
+                                    Background="{DynamicResource SecondaryBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    Height="26"
+                                    Padding="2"
+                                    Margin="0,0,8,0"
+                                    Visibility="{Binding ElementName=DelDownload, Path=IsEnabled, Converter={StaticResource BooltoVisiblity}}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border x:Name="stateButton"
+                                            Background="Transparent"
+                                            CornerRadius="5"
+                                            Width="22"
+                                            Height="22"
+                                            Cursor="Hand"
+                                            MouseLeftButtonDown="stateButton_MouseLeftButtonDown"
+                                            ToolTip="Resume / Pause Selected (Space)">
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <xico:PackIconMaterial Kind="Pause" Width="13" Height="13" x:Name="PauseButton" Foreground="{DynamicResource WarningBrush}"/>
+                                            <xico:PackIconMaterial Kind="Play" Width="13" Height="13" x:Name="PlayButton" Foreground="{DynamicResource SuccessBrush}" Visibility="{Binding ElementName=PauseButton, Path=Visibility, Converter={StaticResource ReverseVisiblity}}"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <Border x:Name="DelDownload"
+                                            Background="Transparent"
+                                            CornerRadius="5"
+                                            Width="22"
+                                            Height="22"
+                                            Margin="2,0,0,0"
+                                            Cursor="Hand"
+                                            MouseLeftButtonDown="DelDownload_MouseLeftButtonDown"
+                                            ToolTip="Delete Selected (Del)">
+                                        <xico:PackIconMaterial Kind="DeleteOutline" Width="13.5" Height="13.5" Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Compact Global Progress -->
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding OverallProgress, Mode=OneWay}" Width="96" Height="5" VerticalAlignment="Center" Margin="0,0,6,0">
+                                <ProgressBar.Style>
+                                    <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsNonMain}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource MergeBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ProgressBar.Style>
+                            </ProgressBar>
+                            <TextBlock Text="{Binding OverallProgressText}" FontFamily="{DynamicResource MonoFont}" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center" MinWidth="38" TextAlignment="Right">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsNonMain}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource MergeBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+
+                            <!-- Custom Container Settings Gear -->
+                            <Button Click="ActiveContainerSettings_Click"
+                                    Style="{DynamicResource GhostButton}"
+                                    Width="26"
+                                    Height="26"
+                                    Padding="0"
+                                    Margin="4,0,0,0"
+                                    Visibility="{Binding IsNonMain, Converter={StaticResource BooltoVisiblity}}"
+                                    ToolTip="Container Settings">
+                                <xico:PackIconBootstrapIcons Kind="GearFill" Width="11" Height="11" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                            </Button>
+
+                            <Border Width="1" Height="16" Background="{DynamicResource BorderBrush}" Margin="8,0" VerticalAlignment="Center"/>
+
+                            <!-- Active / Paused Counters -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="{Binding Actives}" FontFamily="{DynamicResource MonoFont}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Text=" active  " FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                <Ellipse Width="6" Height="6" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="{Binding Paused}" FontFamily="{DynamicResource MonoFont}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Text=" paused" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Download List Body -->
+                <Grid Grid.Row="1" Margin="10,8,10,4">
+                    <!-- Empty State -->
+                    <StackPanel x:Name="addNewNotifier"
+                                Panel.ZIndex="10"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Visibility="{Binding IsEmpty, Converter={StaticResource BooltoVisiblity}}">
+                        <Border Width="58" Height="58" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,12">
+                            <xico:PackIconMaterial Kind="CloudDownloadOutline" Width="28" Height="28" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="No downloads in this container" FontSize="15.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
+                            <TextBlock Text="Click " Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12.5"/>
+                            <TextBlock Text="+ New Download" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold" FontSize="12.5"/>
+                            <TextBlock Text=" or drop a URL anywhere in the window" Foreground="{DynamicResource MutedForegroundBrush}" FontSize="12.5"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,5,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+N"/></Border>
+                            <TextBlock Text="New Download" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" Margin="0,0,12,0"/>
+                            <Border Style="{StaticResource KbdHintBorder}" Margin="0,0,5,0"><TextBlock Style="{StaticResource KbdHintText}" Text="Ctrl+V"/></Border>
+                            <TextBlock Text="Paste Clipboard URL" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <ListBox x:Name="downloadscontainer"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Focusable="True"
+                             IsTabStop="True"
+                             FocusVisualStyle="{x:Null}"
+                             SelectionMode="Single"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.ScrollUnit="Pixel"
+                             ScrollViewer.CanContentScroll="True"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             PreviewMouseLeftButtonDown="DownloadScroller_PreviewMouseLeftButtonDown"
+                             Padding="2">
                     <ListBox.Template>
                         <ControlTemplate TargetType="ListBox">
                             <Border Background="{TemplateBinding Background}"
@@ -822,14 +1095,15 @@
                                 </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
-                </ListBox>
+                    </ListBox>
+                </Grid>
 
                 <!-- Subtle Keyboard Shortcut Hint Strip -->
-                <Border Grid.Row="1"
+                <Border Grid.Row="2"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="0,1,0,0"
                         Padding="8,5,8,2"
-                        Margin="0,4,0,0">
+                        Margin="10,4,10,6">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

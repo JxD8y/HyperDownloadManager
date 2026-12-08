@@ -476,6 +476,15 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 ? UnitConverter.ConvertToByte(Unit.Kb, speedLimitKb)
                 : 0;
             sharedRateLimiter.UpdateRate(speedLimitBytesPerSec);
+
+            var container = model.Container;
+            var containerLimiter = (container != null && !container.IsMain && container.SpeedLimit > 0)
+                ? container.ContainerRateLimiter
+                : null;
+            foreach (var entry in sectionStreams.Values)
+            {
+                entry.Stream.SetSecondaryRateLimiter(containerLimiter);
+            }
         }
 
         public ThrottledStream OpenSectionStream(DownloadSection section, int activeWorkerCount)
@@ -495,6 +504,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                         section.DownloadedBytes = existing.Stream.Length;
 
                     existing.Stream.Position = section.DownloadedBytes;
+                    var container = model.Container;
+                    existing.Stream.SetSecondaryRateLimiter(
+                        (container != null && !container.IsMain && container.SpeedLimit > 0)
+                            ? container.ContainerRateLimiter
+                            : null);
                     return existing.Stream;
                 }
 
@@ -517,6 +531,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 section.DownloadedBytes = stream.Length;
 
             stream.Position = section.DownloadedBytes;
+            var ownerContainer = model.Container;
+            stream.SetSecondaryRateLimiter(
+                (ownerContainer != null && !ownerContainer.IsMain && ownerContainer.SpeedLimit > 0)
+                    ? ownerContainer.ContainerRateLimiter
+                    : null);
             sectionStreams[section.Index] = (streamId, stream);
             IoState = IoState.FileOk;
             return stream;

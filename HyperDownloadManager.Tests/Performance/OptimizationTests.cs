@@ -22,6 +22,34 @@ namespace HyperDownloadManager.Tests.Performance
     {
         private readonly DownloadTestEnvironment env;
 
+        private static readonly Lazy<System.Windows.Threading.Dispatcher> SharedStaDispatcher = new(() =>
+        {
+            var ready = new ManualResetEventSlim(false);
+            System.Windows.Threading.Dispatcher? dispatcher = null;
+            var staThread = new Thread(() =>
+            {
+                dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                ready.Set();
+                System.Windows.Threading.Dispatcher.Run();
+            });
+            staThread.IsBackground = true;
+            staThread.SetApartmentState(ApartmentState.STA);
+            staThread.Start();
+            ready.Wait();
+            return dispatcher!;
+        });
+
+        private static void RunOnSta(Action action)
+        {
+            SharedStaDispatcher.Value.Invoke(action);
+        }
+
+        private static Task RunOnStaAsync(Func<Task> action)
+        {
+            var op = SharedStaDispatcher.Value.InvokeAsync(action);
+            return op.Task.Unwrap();
+        }
+
         public OptimizationTests(DownloadTestEnvironment env)
         {
             this.env = env;
@@ -93,125 +121,159 @@ namespace HyperDownloadManager.Tests.Performance
         }
 
         [Fact]
-        public async Task DownloadViewModel_DoesNotEagerlyCreateDetailOrSettingsPages_AndReleasesCleanly()
+        public Task DownloadViewModel_DoesNotEagerlyCreateDetailOrSettingsPages_AndReleasesCleanly()
         {
-            Exception? staException = null;
-            var done = new ManualResetEventSlim(false);
-
-            var thread = new Thread(() =>
+            return Task.Run(() => RunOnSta(() =>
             {
+                if (System.Windows.Application.Current == null)
+                {
+                    if (System.Windows.Application.ResourceAssembly == null)
+                        System.Windows.Application.ResourceAssembly = typeof(HyperDownloadManager.App).Assembly;
+
+                    var app = new System.Windows.Application
+                    {
+                        ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
+                    };
+                    var dict = new System.Windows.ResourceDictionary();
+                    foreach (string relPath in new[]
+                    {
+                        "Styles/Colors.xaml",
+                        "Themes/DarkTheme.xaml",
+                        "Styles/Controls/ComboBoxStyles.xaml",
+                        "Styles/Controls/ContextMenuStyles.xaml",
+                        "Styles/Controls/PrimaryControls.xaml",
+                        "Styles/Controls/ScrollBarsStyles.xaml",
+                        "Styles/Controls/SliderStyles.xaml",
+                        "Styles/Controls/SwitcheStyles.xaml",
+                        "Styles/Controls/TabControlStyles.xaml",
+                        "Styles/Controls/XceedStyles.xaml"
+                    })
+                    {
+                        dict.MergedDictionaries.Add(new System.Windows.ResourceDictionary
+                        {
+                            Source = new Uri($"/HyperDownloadManager;component/{relPath}", UriKind.Relative)
+                        });
+                    }
+                    dict["DefaultFont"] = new System.Windows.Media.FontFamily("Segoe UI");
+                    dict["DisplayFont"] = new System.Windows.Media.FontFamily("Segoe UI");
+                    dict["MonoFont"] = new System.Windows.Media.FontFamily("Consolas");
+                    dict["BooltoBrush"] = new HyperDownloadManager.Converters.BooltoBrush();
+                    dict["BoolToStatusBrush"] = new HyperDownloadManager.Converters.BoolToStatusBrush();
+                    dict["LongtoString"] = new HyperDownloadManager.Converters.LongTostring();
+                    dict["SizeUnittoString"] = new HyperDownloadManager.Converters.SizeUnittoString();
+                    dict["BooltoReverseVisiblity"] = new HyperDownloadManager.Converters.BooltoReverseVisiblity();
+                    dict["FloattoString"] = new HyperDownloadManager.Converters.FloattoString();
+                    dict["BooltoVisiblity"] = new HyperDownloadManager.Converters.BooltoVisiblity();
+                    dict["TimeSpantoString"] = new HyperDownloadManager.Converters.TimeSpantoString();
+                    dict["DownloadStatetoBrush"] = new HyperDownloadManager.Converters.DownloadStatetoBrush();
+                    dict["ReverseVisiblity"] = new HyperDownloadManager.Converters.ReverseVisiblity();
+                    dict["DoubletoString"] = new HyperDownloadManager.Converters.DoubletoString();
+                    dict["ReverseBool"] = new HyperDownloadManager.Converters.ReverseBool();
+                    dict["BoolToOpacity"] = new HyperDownloadManager.Converters.BoolToOpacity();
+                    dict["StringToVisibilityConverter"] = new HyperDownloadManager.Converters.StringToVisibilityConverter();
+                    dict["PingToBrush"] = new HyperDownloadManager.Converters.PingToBrush();
+                    app.Resources = dict;
+                }
+
+                var container = new ContainerViewModel("TestContainer", -1, 999, null);
+                var config = new ConfigViewModel { Connections = 8 };
+                var vm = new DownloadViewModel(12345, config, container);
+
+                Assert.Null(vm.DetailPage);
+                Assert.Null(vm.DownloadSettingsPage);
+
+                var detail = vm.GetOrCreateDetailPage();
+                Assert.NotNull(detail);
+                Assert.Same(detail, vm.DetailPage);
+
+                // Simulate Loaded on a hosted Window so IsLoaded/IsVisible/isPageLoaded are active,
+                // then invoke ChartUpdate() from a background ThreadPool thread (same as SpeedTimer_Elapsed).
+                var hostWin = new System.Windows.Window
+                {
+                    Width = 800,
+                    Height = 600,
+                    ShowInTaskbar = false,
+                    WindowStyle = System.Windows.WindowStyle.None,
+                    Opacity = 0,
+                    Content = new System.Windows.Controls.Frame { Content = detail }
+                };
+                hostWin.Show();
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                    () => { },
+                    System.Windows.Threading.DispatcherPriority.Loaded);
+
+                vm.CurrentSpeed = new UnitValue(512 * 1024);
+                vm.RecordSpeedSample(512 * 1024);
+                Task.Run(() => detail.ChartUpdate()).GetAwaiter().GetResult();
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                    () => { },
+                    System.Windows.Threading.DispatcherPriority.Background);
+
+                hostWin.Content = null;
+                hostWin.Close();
+
+                // Verify Downloads page XAML bindings initialize cleanly with containers
+                var prevContainersForUi = ContainerManager.Containers.ToList();
+                var prevMainForUi = ContainerManager.MainContainer;
+                var prevCurrentForUi = ContainerManager.CurrentContainer;
                 try
                 {
-                    if (System.Windows.Application.Current == null)
-                    {
-                        if (System.Windows.Application.ResourceAssembly == null)
-                            System.Windows.Application.ResourceAssembly = typeof(HyperDownloadManager.App).Assembly;
+                    var mainForUi = new ContainerViewModel("All", 50, 1, null) { IsMain = true };
+                    ContainerManager.Containers.Clear();
+                    ContainerManager.Containers.Add(mainForUi);
+                    ContainerManager.MainContainer = mainForUi;
+                    ContainerManager.ChooseContainer(mainForUi.Id);
 
-                        var app = new System.Windows.Application
-                        {
-                            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
-                        };
-                        var dict = new System.Windows.ResourceDictionary();
-                        foreach (string relPath in new[]
-                        {
-                            "Styles/Colors.xaml",
-                            "Themes/DarkTheme.xaml",
-                            "Styles/Controls/ComboBoxStyles.xaml",
-                            "Styles/Controls/ContextMenuStyles.xaml",
-                            "Styles/Controls/PrimaryControls.xaml",
-                            "Styles/Controls/ScrollBarsStyles.xaml",
-                            "Styles/Controls/SliderStyles.xaml",
-                            "Styles/Controls/SwitcheStyles.xaml",
-                            "Styles/Controls/TabControlStyles.xaml"
-                        })
-                        {
-                            dict.MergedDictionaries.Add(new System.Windows.ResourceDictionary
-                            {
-                                Source = new Uri($"/HyperDownloadManager;component/{relPath}", UriKind.Relative)
-                            });
-                        }
-                        dict["DefaultFont"] = new System.Windows.Media.FontFamily("Segoe UI");
-                        dict["DisplayFont"] = new System.Windows.Media.FontFamily("Segoe UI");
-                        dict["MonoFont"] = new System.Windows.Media.FontFamily("Consolas");
-                        dict["FloattoString"] = new HyperDownloadManager.Converters.FloattoString();
-                        dict["TimeSpantoString"] = new HyperDownloadManager.Converters.TimeSpantoString();
-                        dict["DownloadStatetoBrush"] = new HyperDownloadManager.Converters.DownloadStatetoBrush();
-                        dict["BooltoVisiblity"] = new HyperDownloadManager.Converters.BooltoVisiblity();
-                        dict["BooltoReverseVisiblity"] = new HyperDownloadManager.Converters.BooltoReverseVisiblity();
-                        dict["ReverseVisiblity"] = new HyperDownloadManager.Converters.ReverseVisiblity();
-                        dict["BoolToStatusBrush"] = new HyperDownloadManager.Converters.BoolToStatusBrush();
-                        dict["PingToBrush"] = new HyperDownloadManager.Converters.PingToBrush();
-                        app.Resources = dict;
-                    }
-
-                    var container = new ContainerViewModel("TestContainer", -1, 999, null);
-                    var config = new ConfigViewModel { Connections = 8 };
-                    var vm = new DownloadViewModel(12345, config, container);
-
-                    Assert.Null(vm.DetailPage);
-                    Assert.Null(vm.DownloadSettingsPage);
-
-                    var detail = vm.GetOrCreateDetailPage();
-                    Assert.NotNull(detail);
-                    Assert.Same(detail, vm.DetailPage);
-
-                    // Simulate Loaded on a hosted Window so IsLoaded/IsVisible/isPageLoaded are active,
-                    // then invoke ChartUpdate() from a background ThreadPool thread (same as SpeedTimer_Elapsed).
-                    var hostWin = new System.Windows.Window
-                    {
-                        Width = 800,
-                        Height = 600,
-                        ShowInTaskbar = false,
-                        WindowStyle = System.Windows.WindowStyle.None,
-                        Opacity = 0,
-                        Content = new System.Windows.Controls.Frame { Content = detail }
-                    };
-                    hostWin.Show();
-                    System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
-                        () => { },
-                        System.Windows.Threading.DispatcherPriority.Loaded);
-
-                    vm.CurrentSpeed = new UnitValue(512 * 1024);
-                    vm.RecordSpeedSample(512 * 1024);
-                    Task.Run(() => detail.ChartUpdate()).GetAwaiter().GetResult();
-                    System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
-                        () => { },
-                        System.Windows.Threading.DispatcherPriority.Background);
-
-                    hostWin.Content = null;
-                    hostWin.Close();
-
-                    // Should not release while separate window is flagged open
-                    vm.IsSeparateWindowOpen = true;
-                    vm.ReleaseDetailPage();
-                    Assert.NotNull(vm.DetailPage);
-
-                    // Once separate window closes, ReleaseDetailPage cleans up and clears reference
-                    vm.IsSeparateWindowOpen = false;
-                    vm.ReleaseDetailPage();
-                    Assert.Null(vm.DetailPage);
-                }
-                catch (Exception ex)
-                {
-                    staException = ex;
+                    VerifyDownloadsPageBindings();
                 }
                 finally
                 {
-                    done.Set();
+                    ContainerManager.Containers.Clear();
+                    foreach (var c in prevContainersForUi)
+                        ContainerManager.Containers.Add(c);
+                    ContainerManager.MainContainer = prevMainForUi;
+                    ContainerManager.CurrentContainer = prevCurrentForUi;
                 }
-            });
 
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
-            Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
-            await Task.CompletedTask;
+                // Should not release while separate window is flagged open
+                vm.IsSeparateWindowOpen = true;
+                vm.ReleaseDetailPage();
+                Assert.NotNull(vm.DetailPage);
 
-            if (staException != null)
-                throw staException;
+                // Once separate window closes, ReleaseDetailPage cleans up and clears reference
+                vm.IsSeparateWindowOpen = false;
+                vm.ReleaseDetailPage();
+                Assert.Null(vm.DetailPage);
+            }));
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void VerifyDownloadsPageBindings()
+        {
+            var downloadsPage = new HyperDownloadManager.Views.Downloads();
+            var dlWin = new System.Windows.Window
+            {
+                Width = 900,
+                Height = 600,
+                ShowInTaskbar = false,
+                WindowStyle = System.Windows.WindowStyle.None,
+                Opacity = 0,
+                Content = new System.Windows.Controls.Frame { Content = downloadsPage }
+            };
+            dlWin.Show();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                () => { },
+                System.Windows.Threading.DispatcherPriority.Loaded);
+            dlWin.Content = null;
+            dlWin.Close();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                () => { },
+                System.Windows.Threading.DispatcherPriority.Loaded);
+            downloadsPage.DataContext = null;
         }
 
         [Fact]
-        public void Scaling_AddManyDownloadsAcrossContainers_FastO1LookupsAndCachedIcons()
+        public void Scaling_AddManyDownloadsAcrossContainers_FastO1LookupsAndCachedIcons() => RunOnSta(() =>
         {
             string caseDir = env.CreateCaseDirectory("ManyDownloads");
             string subContainerDir = Path.Combine(caseDir, "SubContainer");
@@ -265,11 +327,14 @@ namespace HyperDownloadManager.Tests.Performance
                 sw.Stop();
 
                 Assert.Equal(count, DownloadManager.DownloadViewModels.Count);
-                Assert.Equal(count / 2, main.Nodes.Count);
+                // "All" container combines downloads from all containers
+                Assert.Equal(count, main.Nodes.Count);
                 Assert.Equal(count / 2, multiA.Nodes.Count);
-                Assert.Equal(count / 2, main.Paused);
+                Assert.Equal(count, main.Paused);
                 Assert.Equal(count / 2, multiA.Paused);
                 Assert.Equal(0, main.Actives);
+                Assert.False(main.IsNonMain);
+                Assert.True(multiA.IsNonMain);
 
                 // Every download should keep DetailPage & DownloadSettingsPage null until explicitly opened
                 Assert.All(created, d =>
@@ -293,17 +358,23 @@ namespace HyperDownloadManager.Tests.Performance
                     Assert.True(DownloadManager.Exist(d.Id));
                 }
 
-                // State change updates container counts without timers
+                // State change updates both owning container and All container counts without timers
                 DownloadManager.SetState(created[0], DownloadState.Downloading);
                 Assert.Equal(1, main.Actives);
-                Assert.Equal((count / 2) - 1, main.Paused);
+                Assert.Equal(count - 1, main.Paused);
                 DownloadManager.SetState(created[0], DownloadState.Paused);
                 Assert.Equal(0, main.Actives);
-                Assert.Equal(count / 2, main.Paused);
+                Assert.Equal(count, main.Paused);
 
-                // Batch remove container and its downloads cleanly
+                DownloadManager.SetState(created[1], DownloadState.Downloading);
+                Assert.Equal(1, multiA.Actives);
+                Assert.Equal(1, main.Actives);
+                DownloadManager.SetState(created[1], DownloadState.Paused);
+
+                // Batch remove container and its downloads cleanly (removes from both multiA and All)
                 ContainerManager.RemoveContainer(multiA, RemoveDownloads: true);
                 Assert.Equal(count / 2, DownloadManager.DownloadViewModels.Count);
+                Assert.Equal(count / 2, main.Nodes.Count);
                 Assert.False(ContainerManager.ContainerExist(multiA.Id));
 
                 Assert.True(sw.ElapsedMilliseconds < 10000, $"Creating {count} downloads took {sw.ElapsedMilliseconds} ms");
@@ -327,6 +398,82 @@ namespace HyperDownloadManager.Tests.Performance
                 ContainerManager.MainContainer = prevMain;
                 ContainerManager.CurrentContainer = prevCurrent;
             }
-        }
+        });
+
+        [Fact]
+        public Task Container_GlobalProgress_SpeedLimit_AndStartConditions_WorkProperly() => RunOnStaAsync(async () =>
+        {
+            string caseDir = env.CreateCaseDirectory("ContainerFeatures");
+            var prevDownloads = DownloadManager.DownloadViewModels.ToList();
+            var prevContainers = ContainerManager.Containers.ToList();
+            var prevMain = ContainerManager.MainContainer;
+            var prevCurrent = ContainerManager.CurrentContainer;
+
+            DownloadManager.DownloadViewModels.Clear();
+            ContainerManager.Containers.Clear();
+
+            try
+            {
+                ContainerViewModel main = ContainerManager.CreateContainer("All", ContainerManager.ContainerMaxCapacity, caseDir);
+                main.IsMain = true;
+                ContainerManager.MainContainer = main;
+
+                ContainerViewModel limited = ContainerManager.CreateContainer("Limited", 50, caseDir);
+                limited.SpeedLimit = 512;
+                Assert.True(limited.HasSpeedLimit);
+                Assert.Equal("512 KB/s", limited.SpeedLimitText);
+                Assert.False(main.HasSpeedLimit);
+
+                limited.SpeedLimit = 2048;
+                Assert.Equal("2 MB/s", limited.SpeedLimitText);
+
+                var d1 = DownloadTestEnvironment.CreateModel("https://example.com/a.bin", Path.Combine(caseDir, "a.bin"), 1000, true, 1);
+                var d2 = DownloadTestEnvironment.CreateModel("https://example.com/b.bin", Path.Combine(caseDir, "b.bin"), 1000, true, 1);
+                d1.Serialized_id = new LiteDB.BsonValue(Guid.NewGuid());
+                d2.Serialized_id = new LiteDB.BsonValue(Guid.NewGuid());
+                d1.CurrentState = DownloadState.Paused;
+                d1.DownloadedSize = new UnitValue(500);
+                d2.IsCompleted = true;
+                d2.CurrentState = DownloadState.Completed;
+                d2.DownloadedSize = new UnitValue(1000);
+
+                limited.AddDownload(d1);
+                limited.AddDownload(d2);
+
+                // Byte-weighted progress: (500 + 1000) / 2000 = 75%
+                limited.RefreshProgress();
+                Assert.Equal(75.0, limited.OverallProgress, 1);
+                Assert.Equal("75.0%", limited.OverallProgressText);
+                Assert.Equal(75.0, main.OverallProgress, 1);
+
+                // Container schedule: arm relative schedule, verify waiting & status, then cancel
+                limited.StartConditionInfo.StartMode = ContainerStartMode.RelativeTime;
+                limited.StartConditionInfo.StartAt = TimeSpan.FromSeconds(30);
+                limited.ArmSchedule();
+
+                await Task.Delay(100);
+                Assert.True(limited.IsScheduled);
+                Assert.True(limited.IsWaitingOnSchedule);
+                Assert.StartsWith("Starts in", limited.ScheduleStatusText);
+
+                limited.CancelSchedule();
+                Assert.False(limited.IsScheduled);
+                Assert.False(limited.IsWaitingOnSchedule);
+                Assert.Equal(string.Empty, limited.ScheduleStatusText);
+            }
+            finally
+            {
+                DownloadManager.ClearDownloads();
+                ContainerManager.ClearContainers();
+                DownloadManager.DownloadViewModels.Clear();
+                ContainerManager.Containers.Clear();
+                foreach (var c in prevContainers)
+                    ContainerManager.Containers.Add(c);
+                foreach (var d in prevDownloads)
+                    DownloadManager.DownloadViewModels.Add(d);
+                ContainerManager.MainContainer = prevMain;
+                ContainerManager.CurrentContainer = prevCurrent;
+            }
+        });
     }
 }

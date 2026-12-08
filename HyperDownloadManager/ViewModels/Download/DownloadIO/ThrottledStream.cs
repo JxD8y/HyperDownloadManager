@@ -15,6 +15,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
         public readonly long maxBytesPerSecond;
         public readonly long maxFileSize;
         private readonly SharedRateLimiter? sharedLimiter;
+        private SharedRateLimiter? secondaryLimiter;
         private readonly IScheduler scheduler;
         private readonly IStopwatch stopwatch;
         public bool Disposed { get; set; }
@@ -80,6 +81,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             this.sharedLimiter = sharedLimiter;
             this.throttle = sharedLimiter != null;
         }
+        public void SetSecondaryRateLimiter(SharedRateLimiter? limiter)
+        {
+            Volatile.Write(ref secondaryLimiter, limiter);
+        }
+
         protected void Throttle(int bytes)
         {
             if (Disposed || cancellationTokenSource.IsCancellationRequested)
@@ -88,6 +94,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             if (sharedLimiter != null)
             {
                 sharedLimiter.Throttle(bytes, cancellationTokenSource.Token);
+                Volatile.Read(ref secondaryLimiter)?.Throttle(bytes, cancellationTokenSource.Token);
                 return;
             }
 
@@ -106,6 +113,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     }
                 }
             }
+            Volatile.Read(ref secondaryLimiter)?.Throttle(bytes, cancellationTokenSource.Token);
         }
 
         protected async ValueTask ThrottleAsync(int bytes, CancellationToken cancellationToken)
@@ -113,24 +121,33 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             if (Disposed)
                 return;
 
+            var sec = Volatile.Read(ref secondaryLimiter);
             if (sharedLimiter != null)
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cancellationTokenSource.Token);
                 await sharedLimiter.ThrottleAsync(bytes, linked.Token).ConfigureAwait(false);
+                if (sec != null)
+                    await sec.ThrottleAsync(bytes, linked.Token).ConfigureAwait(false);
                 return;
             }
 
-            if (!throttle)
-                return;
+            if (throttle)
+            {
+                processed += bytes;
+                var targetTime = TimeSpan.FromSeconds((double)processed / maxBytesPerSecond);
+                var actualTime = stopwatch.Elapsed;
+                var sleep = targetTime - actualTime;
+                if (sleep > TimeSpan.Zero)
+                {
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cancellationTokenSource.Token);
+                    await Task.Delay(sleep, linked.Token).ConfigureAwait(false);
+                }
+            }
 
-            processed += bytes;
-            var targetTime = TimeSpan.FromSeconds((double)processed / maxBytesPerSecond);
-            var actualTime = stopwatch.Elapsed;
-            var sleep = targetTime - actualTime;
-            if (sleep > TimeSpan.Zero)
+            if (sec != null)
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cancellationTokenSource.Token);
-                await Task.Delay(sleep, linked.Token).ConfigureAwait(false);
+                await sec.ThrottleAsync(bytes, linked.Token).ConfigureAwait(false);
             }
         }
         public void Terminate()
