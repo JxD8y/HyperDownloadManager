@@ -55,6 +55,8 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
             this.Link.Text = Url;
             this.Link_TextChanged(this, null);
         }
+        private bool conditionDownloadsPopulated = false;
+
         public NewDownloadDialog()
         {
             InitializeComponent();
@@ -69,16 +71,6 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                     }
                 }
             }
-            if (DownloadManager.Running != null && DownloadManager.Paused != null)
-            {
-                foreach (DownloadViewModel downloadViewModel in DownloadManager.DownloadViewModels)
-                {
-                    if (downloadViewModel.CurrentState != DownloadState.Completed)
-                    {
-                        ConditionDownload.Items.Add(new ComboBoxItem() { Content = $"{downloadViewModel.DownloadName}", Tag = downloadViewModel.Id });
-                    }
-                }
-            }
             if (this.downloadContainer == null)
                 throw new NullReferenceException("Selected container was null");
 
@@ -86,6 +78,21 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
 
             FilePath.Text = destinationFolder;
             multiDataDownloadGrid.ItemsSource = MultiDownloadList;
+        }
+
+        private void StartConditionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (StartConditionCombo.SelectedIndex == 4 && !conditionDownloadsPopulated)
+            {
+                conditionDownloadsPopulated = true;
+                var candidates = new List<DownloadViewModel>();
+                foreach (DownloadViewModel downloadViewModel in DownloadManager.DownloadViewModels)
+                {
+                    if (!downloadViewModel.IsCompleted)
+                        candidates.Add(downloadViewModel);
+                }
+                ConditionDownload.ItemsSource = candidates;
+            }
         }
         #region ALertEvents
         private async void ShowNotifyMessage(string message, bool warn = false, int duration = 1000)
@@ -341,21 +348,16 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         }
         private void ConditionDownload_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if ((sender as ComboBox)?.SelectedItem is ComboBoxItem item)
+            if ((sender as ComboBox)?.SelectedItem is DownloadViewModel model)
             {
-                int? id = (int)(item).Tag;
-                if (id != null && DownloadManager.GetDownloadViewModel(id.Value) is DownloadViewModel model)
+                if (model.CurrentState == DownloadState.Completed)
                 {
-                    if (model.CurrentState == DownloadState.Completed)
-                    {
-                        ShowNotifyMessage("Selected download is completed and cannot be used as trigger", true);
-                        (sender as ComboBox)?.Items.Remove((sender as ComboBox)?.SelectedIndex);
-                        defaultConfig.StartConditionInfo.ConditionType = AutoStartConditionType.Instant;
-                        return;
-                    }
-                    defaultConfig.StartConditionInfo.ConditionType = AutoStartConditionType.DownloadStateChange;
-                    defaultConfig.StartConditionInfo.DownloadId = id.Value;
+                    ShowNotifyMessage("Selected download is completed and cannot be used as trigger", true);
+                    defaultConfig.StartConditionInfo.ConditionType = AutoStartConditionType.Instant;
+                    return;
                 }
+                defaultConfig.StartConditionInfo.ConditionType = AutoStartConditionType.DownloadStateChange;
+                defaultConfig.StartConditionInfo.DownloadId = model.Id;
             }
         }
         bool expanded = false;
@@ -440,13 +442,16 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                         if (!PrepareLocalSettings())
                             return;
 
-                        foreach (DownloadUriInfo info in MultiDownloadList)
+                        using (HyperDownloadManager.Repository.LitedbSync.BeginBatch())
                         {
-                            ConfigViewModel itemConfig = defaultConfig.Clone();
-                            DownloadViewModel viewModel = DownloadManager.Create(info, itemConfig, downloadContainer);
-                            if (itemConfig.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
+                            foreach (DownloadUriInfo info in MultiDownloadList)
                             {
-                                DownloadManager.SetStart(viewModel);
+                                ConfigViewModel itemConfig = defaultConfig.Clone();
+                                DownloadViewModel viewModel = DownloadManager.Create(info, itemConfig, downloadContainer);
+                                if (itemConfig.StartConditionInfo.ConditionType != AutoStartConditionType.Instant)
+                                {
+                                    DownloadManager.SetStart(viewModel);
+                                }
                             }
                         }
                         GlobalSupervisor.DownloadPage?.SelectContainer(downloadContainer);
@@ -602,8 +607,8 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                     {
                         defaultConfig.StartConditionInfo.ConditionType = AutoStartConditionType.DownloadStateChange;
 
-                        if(ConditionDownload.SelectedItem is ComboBoxItem item)
-                            defaultConfig.StartConditionInfo.DownloadId = (int)(item).Tag;
+                        if (ConditionDownload.SelectedItem is DownloadViewModel triggerDl)
+                            defaultConfig.StartConditionInfo.DownloadId = triggerDl.Id;
                         else
                         {
                             ShowNotifyMessage("Select a download for scheduling", true);

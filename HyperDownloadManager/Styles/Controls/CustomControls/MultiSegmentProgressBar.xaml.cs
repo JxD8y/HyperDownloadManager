@@ -20,6 +20,15 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
             public Rectangle HitTarget { get; init; } = null!;
         }
 
+        private static readonly Brush HeadCursorBrush = CreateFrozenBrush(Color.FromArgb(230, 255, 255, 255));
+
+        private static Brush CreateFrozenBrush(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+
         private readonly List<SegmentVisual> cachedSegments = new List<SegmentVisual>();
         private Rectangle? fallbackFillRect;
         private IReadOnlyList<DownloadSection> currentSections = Array.Empty<DownloadSection>();
@@ -32,6 +41,19 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
         public MultiSegmentProgressBar()
         {
             InitializeComponent();
+        }
+
+        public void Reset()
+        {
+            currentSections = Array.Empty<DownloadSection>();
+            currentTotalSize = 0;
+            currentOverallPercent = 0;
+            currentState = DownloadState.Paused;
+            currentIsCompleted = false;
+            hasCustomVisuals = false;
+            fallbackFillRect = null;
+            cachedSegments.Clear();
+            SegmentsCanvas.Children.Clear();
         }
 
         public void UpdateProgress(
@@ -51,6 +73,14 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
 
         private void SegmentsCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
         {
+            double w = SegmentsCanvas.ActualWidth;
+            double h = SegmentsCanvas.ActualHeight;
+            if (w > 0 && h > 0)
+            {
+                var clip = new RectangleGeometry(new Rect(0, 0, w, h), 5, 5);
+                clip.Freeze();
+                SegmentsCanvas.Clip = clip;
+            }
             RenderSegments();
         }
 
@@ -136,7 +166,7 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
             }
 
             Brush dividerBrush = ResolveBrush("BackgroundBrush", Color.FromRgb(13, 16, 23));
-            Brush headBrush = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
+            Brush headBrush = HeadCursorBrush;
 
             for (int i = 0; i < currentSections.Count; i++)
             {
@@ -184,7 +214,8 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
                 Canvas.SetTop(visual.HitTarget, 0);
                 visual.HitTarget.Width = Math.Max(1.0, segWidth);
                 visual.HitTarget.Height = height;
-                visual.HitTarget.ToolTip = BuildSectionTooltip(section, fillRatio * 100.0);
+                visual.HitTarget.Tag = section;
+                visual.HitTarget.ToolTip = null;
             }
         }
 
@@ -232,6 +263,8 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
                 var headCursor = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
                 Rectangle? divider = i > 0 ? new Rectangle { IsHitTestVisible = false, Opacity = 0.85 } : null;
                 var hitTarget = new Rectangle { Fill = Brushes.Transparent };
+                hitTarget.ToolTipOpening += HitTarget_ToolTipOpening;
+                hitTarget.ToolTip = string.Empty;
 
                 SegmentsCanvas.Children.Add(fillRect);
                 SegmentsCanvas.Children.Add(headCursor);
@@ -247,6 +280,17 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
                     DividerLine = divider,
                     HitTarget = hitTarget
                 });
+            }
+        }
+
+        private void HitTarget_ToolTipOpening(object sender, ToolTipEventArgs e)
+        {
+            if (sender is Rectangle rect && rect.Tag is DownloadSection section)
+            {
+                double fillRatio = section.TotalBytes > 0
+                    ? Math.Clamp(section.DownloadedBytes / (double)section.TotalBytes, 0.0, 1.0)
+                    : 0.0;
+                rect.ToolTip = BuildSectionTooltip(section, fillRatio * 100.0);
             }
         }
 

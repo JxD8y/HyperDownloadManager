@@ -15,7 +15,9 @@ namespace HyperDownloadManager.Views.Pages.Download
     /// </summary>
     public partial class DownloadSettingsView : Page
     {
-        DownloadViewModel model = new DownloadViewModel();
+        private readonly DownloadViewModel model;
+        private bool conditionDownloadsPopulated = false;
+
         public DownloadSettingsView(DownloadViewModel viewModel)
         {
             InitializeComponent();
@@ -38,13 +40,13 @@ namespace HyperDownloadManager.Views.Pages.Download
 
             InitializeConnectionsSlider();
 
-            DownloadManager.UpdateDownload(this.model);
             switch (this.model.ConfigViewModel?.StartConditionInfo.ConditionType)
             {
                 case AutoStartConditionType.Instant:
                     StartConditionCombo.SelectedIndex = 0;
                     break;
                 case AutoStartConditionType.DownloadStateChange:
+                    EnsureConditionDownloadsPopulated();
                     StartConditionCombo.SelectedIndex = 4;
                     break;
                 case AutoStartConditionType.AllDownloadFinish:
@@ -80,21 +82,37 @@ namespace HyperDownloadManager.Views.Pages.Download
             }
             else
                 ProxyTypeCombo.SelectedIndex = 0;
+        }
 
+        private void StartConditionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (StartConditionCombo.SelectedIndex == 4)
+            {
+                EnsureConditionDownloadsPopulated();
+            }
+        }
+
+        private void EnsureConditionDownloadsPopulated()
+        {
+            if (conditionDownloadsPopulated)
+                return;
+            conditionDownloadsPopulated = true;
+
+            int targetId = this.model.ConfigViewModel?.StartConditionInfo.DownloadId ?? 0;
+            var candidates = new List<DownloadViewModel>();
+            DownloadViewModel? selectedCandidate = null;
             foreach (DownloadViewModel downloadViewModel in DownloadManager.DownloadViewModels)
             {
-                if (downloadViewModel.Id == this.model.Id)
+                if (downloadViewModel.Id == this.model.Id || downloadViewModel.IsCompleted)
                     continue;
-                if (downloadViewModel.CurrentState != DownloadState.Completed)
-                {
-                    ConditionDownload.Items.Add(new ComboBoxItem()
-                    {
-                        Content = downloadViewModel.DownloadName,
-                        Tag = downloadViewModel.Id,
-                        IsSelected = downloadViewModel.Id == this.model.ConfigViewModel?.StartConditionInfo.DownloadId
-                    });
-                }
+                candidates.Add(downloadViewModel);
+                if (downloadViewModel.Id == targetId)
+                    selectedCandidate = downloadViewModel;
             }
+
+            ConditionDownload.ItemsSource = candidates;
+            if (selectedCandidate != null)
+                ConditionDownload.SelectedItem = selectedCandidate;
         }
 
         private void InitializeConnectionsSlider()
@@ -197,13 +215,13 @@ namespace HyperDownloadManager.Views.Pages.Download
                     config.StartConditionInfo.ConditionType = AutoStartConditionType.Instant;
                     break;
                 case 4:
-                    if (ConditionDownload.SelectedItem is not ComboBoxItem selectedDl)
+                    if (ConditionDownload.SelectedItem is not DownloadViewModel selectedDl)
                     {
                         await DialogManager.ShowMessageBox("Please select a download trigger.", MessageLevel.Error, ButtonOrder.OK, true);
                         return;
                     }
                     config.StartConditionInfo.ConditionType = AutoStartConditionType.DownloadStateChange;
-                    config.StartConditionInfo.DownloadId = (int)selectedDl.Tag;
+                    config.StartConditionInfo.DownloadId = selectedDl.Id;
                     break;
                 case 3:
                     config.StartConditionInfo.ConditionType = AutoStartConditionType.AllDownloadFinish;

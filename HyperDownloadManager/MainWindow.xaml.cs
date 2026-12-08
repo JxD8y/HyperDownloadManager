@@ -46,10 +46,29 @@ namespace HyperDownloadManager
             this.AllowDrop = GlobalSupervisor.GeneralSettingsViewModel.AllowDrag;
         }
 
+        private LogViewModel? latestPendingLog;
+        private int logTickerQueued = 0;
+
         private void LogManager_OnLogAdd(LogViewModel lvm)
         {
-            if (GlobalSupervisor.GeneralSettingsViewModel.LogInMain)
-                this.Dispatcher.Invoke(() => { LastLoglabel.Content = $"{lvm.AccureTime}: {lvm.Log}"; });
+            if (!GlobalSupervisor.GeneralSettingsViewModel.LogInMain)
+                return;
+
+            System.Threading.Volatile.Write(ref latestPendingLog, lvm);
+            if (System.Threading.Interlocked.CompareExchange(ref logTickerQueued, 1, 0) != 0)
+                return;
+
+            var dispatcher = this.Dispatcher;
+            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                return;
+
+            dispatcher.BeginInvoke(() =>
+            {
+                System.Threading.Interlocked.Exchange(ref logTickerQueued, 0);
+                LogViewModel? latest = System.Threading.Volatile.Read(ref latestPendingLog);
+                if (latest != null && GlobalSupervisor.GeneralSettingsViewModel.LogInMain)
+                    LastLoglabel.Content = $"{latest.AccureTime}: {latest.Log}";
+            }, System.Windows.Threading.DispatcherPriority.Background);
         }
 
         #region NotifyIcon
@@ -61,15 +80,18 @@ namespace HyperDownloadManager
         private void NotifyIconContext_Opened(object sender, RoutedEventArgs e)
         {
             HDMNotifyIcon.ContextMenu.Items.Clear();
-            foreach (var itm in DownloadManager.DownloadViewModels)
+            int shown = 0;
+            foreach (var itm in DownloadManager.Running)
             {
                 if (itm.IsWorking && !itm.IsCompleted)
                 {
                     MenuItem menuItem = new MenuItem();
-                    menuItem.Header = $"{itm.CurrentPercent.ToString("0.0")}% " + itm.CurrentFileName;
+                    menuItem.Header = $"{itm.CurrentPercent:0.0}% {itm.CurrentFileName}";
                     menuItem.Tag = itm.Id;
                     menuItem.Click += DownloadMenuItem_Click;
                     HDMNotifyIcon.ContextMenu.Items.Add(menuItem);
+                    if (++shown >= 25)
+                        break;
                 }
             }
             MenuItem closeMenuItem = new MenuItem();
@@ -83,13 +105,22 @@ namespace HyperDownloadManager
         private async void AppCloseItem_Click(object sender, RoutedEventArgs e)
         {
             string NonResume = "";
+            int nonResumeCount = 0;
             bool running = false;
-            foreach (DownloadViewModel viewModel in DownloadManager.DownloadViewModels)
+            foreach (DownloadViewModel viewModel in DownloadManager.Running)
             {
-                running |= viewModel.IsWorking;
+                if (!viewModel.IsWorking)
+                    continue;
+                running = true;
                 if (!viewModel.ResumeSupport)
-                    NonResume += viewModel.DownloadName + "\n";
+                {
+                    nonResumeCount++;
+                    if (nonResumeCount <= 10)
+                        NonResume += viewModel.DownloadName + "\n";
+                }
             }
+            if (nonResumeCount > 10)
+                NonResume += $"...and {nonResumeCount - 10} more\n";
 
             this.Show();
 
@@ -125,17 +156,16 @@ namespace HyperDownloadManager
             {
                 int id = (int)(item.Tag);
                 DownloadViewModel? downloadViewModel = DownloadManager.GetDownloadViewModel(id);
-                if (downloadViewModel != null)
+                if (downloadViewModel != null && !downloadViewModel.IsSeparateWindowOpen)
                 {
-                    if (!downloadViewModel.IsSeparateWindowOpen && downloadViewModel.DetailPage != null)
-                    {
-                        DownloadWindow sp = new DownloadWindow(downloadViewModel);
-                        sp.MainFrame.Content = downloadViewModel.DetailPage;
-                        downloadViewModel.DetailPage.NewWindow.Visibility = Visibility.Collapsed;
-                        downloadViewModel.DetailPage.BackToMain.Visibility = Visibility.Collapsed;
-                        downloadViewModel.IsSeparateWindowOpen = true;
-                        sp.Show();
-                    }
+                    var detailPage = downloadViewModel.GetOrCreateDetailPage();
+                    DownloadWindow sp = new DownloadWindow(downloadViewModel);
+                    sp.MainFrame.Content = detailPage;
+                    detailPage.NewWindow.Visibility = Visibility.Collapsed;
+                    detailPage.BackToMain.Visibility = Visibility.Collapsed;
+                    downloadViewModel.IsSeparateWindowOpen = true;
+                    downloadViewModel.DownloadWindow = sp;
+                    sp.Show();
                 }
             }
         }
@@ -398,13 +428,22 @@ namespace HyperDownloadManager
             if (!GlobalSupervisor.GeneralSettingsViewModel.RunInBack)
             {
                 string NonResume = "";
+                int nonResumeCount = 0;
                 bool running = false;
-                foreach (DownloadViewModel viewModel in DownloadManager.DownloadViewModels)
+                foreach (DownloadViewModel viewModel in DownloadManager.Running)
                 {
-                    running |= viewModel.IsWorking;
+                    if (!viewModel.IsWorking)
+                        continue;
+                    running = true;
                     if (!viewModel.ResumeSupport)
-                        NonResume += viewModel.DownloadName + "\n";
+                    {
+                        nonResumeCount++;
+                        if (nonResumeCount <= 10)
+                            NonResume += viewModel.DownloadName + "\n";
+                    }
                 }
+                if (nonResumeCount > 10)
+                    NonResume += $"...and {nonResumeCount - 10} more\n";
 
                 if (NonResume != "")
                 {

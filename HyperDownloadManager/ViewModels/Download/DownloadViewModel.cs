@@ -23,10 +23,21 @@ namespace HyperDownloadManager.ViewModels.Download
         [BsonId]
         public BsonValue? Serialized_id { get; set; }
         [BsonIgnore]
-        public ContainerViewModel? Container { get { return ContainerManager.GetContainer(this.ContainerId); } }
+        public ContainerViewModel? Container
+        {
+            get
+            {
+                return ContainerId >= 0 && ContainerManager.ContainerExist(ContainerId)
+                    ? ContainerManager.GetContainer(ContainerId)
+                    : null;
+            }
+        }
         [BsonIgnore]
         public DownloadSupervisor? Supervisor { get; set; }
         public ConfigViewModel? ConfigViewModel { get; set; }
+        internal DownloadState? LastCollectionBucket { get; set; }
+        internal DownloadState? LastContainerCountState { get; set; }
+        internal DownloadState? LastMainContainerCountState { get; set; }
         #region Pages
         [BsonIgnore]
         public DownloadDetailView? DetailPage { get; set; }
@@ -36,6 +47,13 @@ namespace HyperDownloadManager.ViewModels.Download
         public DownloadWindow? DownloadWindow { get; set; }
         [BsonIgnore]
         public bool IsSeparateWindowOpen { get; set; }
+
+        private const int MaxSpeedHistorySamples = 125;
+        private readonly object speedHistoryLock = new object();
+        private long[]? speedHistoryRing;
+        private int speedHistoryHead = 0;
+        private int speedHistoryCount = 0;
+        private long speedHistoryTotalSeconds = 0;
         #endregion
         [BsonCtor]
         public DownloadViewModel() { }
@@ -51,9 +69,73 @@ namespace HyperDownloadManager.ViewModels.Download
             configViewModel.BindToDownload(this);
 
             this.Supervisor = new DownloadSupervisor(this);
+        }
 
-            this.DetailPage = new DownloadDetailView(this);
-            this.DownloadSettingsPage = new DownloadSettingsView(this);
+        public DownloadDetailView GetOrCreateDetailPage()
+        {
+            return DetailPage ??= new DownloadDetailView(this);
+        }
+
+        public void ReleaseDetailPage()
+        {
+            if (IsSeparateWindowOpen)
+                return;
+
+            DownloadDetailView? page = DetailPage;
+            if (page != null)
+            {
+                DetailPage = null;
+                page.Cleanup();
+            }
+        }
+
+        public void RecordSpeedSample(long rawSpeedBytesPerSec)
+        {
+            lock (speedHistoryLock)
+            {
+                speedHistoryRing ??= new long[MaxSpeedHistorySamples];
+                speedHistoryRing[speedHistoryHead] = Math.Max(0L, rawSpeedBytesPerSec);
+                speedHistoryHead = (speedHistoryHead + 1) % MaxSpeedHistorySamples;
+                if (speedHistoryCount < MaxSpeedHistorySamples)
+                    speedHistoryCount++;
+                speedHistoryTotalSeconds++;
+            }
+        }
+
+        public List<(double TimeSeconds, long RawSpeed)> GetSpeedHistorySnapshot(out double latestSecond)
+        {
+            lock (speedHistoryLock)
+            {
+                latestSecond = speedHistoryTotalSeconds;
+                if (speedHistoryRing == null || speedHistoryCount == 0)
+                    return new List<(double, long)>();
+
+                var list = new List<(double, long)>(speedHistoryCount + 1);
+                int startIdx = (speedHistoryHead - speedHistoryCount + MaxSpeedHistorySamples) % MaxSpeedHistorySamples;
+                double firstSec = speedHistoryTotalSeconds - speedHistoryCount + 1;
+                if (firstSec > 0 && speedHistoryCount < MaxSpeedHistorySamples)
+                {
+                    list.Add((0.0, 0L));
+                }
+
+                for (int i = 0; i < speedHistoryCount; i++)
+                {
+                    int idx = (startIdx + i) % MaxSpeedHistorySamples;
+                    list.Add((firstSec + i, speedHistoryRing[idx]));
+                }
+                return list;
+            }
+        }
+
+        public void ClearSpeedHistory()
+        {
+            lock (speedHistoryLock)
+            {
+                speedHistoryRing = null;
+                speedHistoryHead = 0;
+                speedHistoryCount = 0;
+                speedHistoryTotalSeconds = 0;
+            }
         }
         #endregion
         #region Properties
@@ -131,7 +213,7 @@ namespace HyperDownloadManager.ViewModels.Download
         [BsonIgnore]
         public float CurrentPercent { get { return _CurrentPercent; } set { _CurrentPercent = value; OnPropertyChanged(); } }
 
-        private DownloadState _CurrentState;
+        private DownloadState _CurrentState = DownloadState.Paused;
         [BsonIgnore]
         public DownloadState CurrentState { get { return _CurrentState; } set { _CurrentState = value; OnPropertyChanged(); } }
 

@@ -27,32 +27,73 @@ namespace HyperDownloadManager.ViewModels.Download
         public static ObservableCollection<DownloadViewModel> Paused = new ObservableCollection<DownloadViewModel>();
         public static ObservableCollection<DownloadViewModel> Completed = new ObservableCollection<DownloadViewModel>();
         public static ObservableCollection<DownloadViewModel> ScheduledDownloads = new ObservableCollection<DownloadViewModel>();
+        private static readonly Dictionary<int, DownloadViewModel> DownloadsById = new Dictionary<int, DownloadViewModel>();
+        private static readonly object IndexLock = new object();
         private static Dictionary<int, DownloadViewModel> PendingDownloads = new Dictionary<int, DownloadViewModel>();
         #region GetViews
         public static DownloadSupervisor? GetDownloadSupervisor(int id)
         {
-            return DownloadViewModels.Where((i) => { if (i.Id == id) { return true; } else { return false; } }).First().Supervisor;
+            return GetDownloadViewModel(id)?.Supervisor;
         }
         public static DownloadViewModel? GetDownloadViewModel(int id)
         {
-            var list = DownloadViewModels.Where((i) => { if (i.Id == id) { return true; } else { return false; } });
-            if (list.Count() == 0)
+            lock (IndexLock)
             {
-                return null;
+                if (DownloadsById.TryGetValue(id, out DownloadViewModel? found))
+                    return found;
             }
-            return list.First();
+
+            foreach (DownloadViewModel item in DownloadViewModels)
+            {
+                if (item.Id == id)
+                {
+                    lock (IndexLock) { DownloadsById[id] = item; }
+                    return item;
+                }
+            }
+            return null;
         }
         public static DownloadViewModel? GetDownloadViewModel(string name)
         {
-            return DownloadViewModels.Where((i) => { if (i.DownloadName == name) { return true; } else { return false; } }).First();
+            foreach (DownloadViewModel item in DownloadViewModels)
+            {
+                if (item.DownloadName == name)
+                    return item;
+            }
+            return null;
         }
         public static int GetRunningsCount()
         {
-            return DownloadViewModels.Where((i) => { return i.IsWorking;  }).Count();
+            int count = 0;
+            foreach (DownloadViewModel item in DownloadViewModels)
+            {
+                if (item.IsWorking)
+                    count++;
+            }
+            return count;
         }
         public static int GetUnworkingUncompleted()
         {
-            return DownloadViewModels.Where((i) => { if (i.IsWorking == false && i.IsCompleted == false) { return true; } else { return false; } }).Count();
+            int count = 0;
+            foreach (DownloadViewModel item in DownloadViewModels)
+            {
+                if (!item.IsWorking && !item.IsCompleted)
+                    count++;
+            }
+            return count;
+        }
+
+        private static int AllocateUniqueId()
+        {
+            lock (IndexLock)
+            {
+                int id;
+                do
+                {
+                    id = GlobalSupervisor.GetRandom(int.MaxValue, 1);
+                } while (DownloadsById.ContainsKey(id));
+                return id;
+            }
         }
         #endregion
 
@@ -78,7 +119,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 effectiveConfig.UseGlobalConnections = true;
             }
 
-            DownloadViewModel viewModel = new DownloadViewModel(GlobalSupervisor.GetRandom(int.MaxValue), effectiveConfig, containerViewModel);
+            DownloadViewModel viewModel = new DownloadViewModel(AllocateUniqueId(), effectiveConfig, containerViewModel);
             viewModel.Ping = downloadInfo.Ping;
 
             if (downloadInfo.Url?.OriginalString == null)
@@ -120,7 +161,12 @@ namespace HyperDownloadManager.ViewModels.Download
                     throw new Exception($"fail to save download in Database: {viewModel.DownloadName}");
                 }
                 viewModel.Serialized_id = id;
+                lock (IndexLock)
+                {
+                    DownloadsById[viewModel.Id] = viewModel;
+                }
                 DownloadViewModels.Add(viewModel);
+                SetState(viewModel, viewModel.CurrentState);
                 return viewModel;
             }
             else
@@ -181,12 +227,20 @@ namespace HyperDownloadManager.ViewModels.Download
                 BsonValue? sId = viewModel.Serialized_id;
                 if (sId == null)
                     throw new Exception("download doesn't exist in database");
-                if (viewModel.Container != null)
+                if (viewModel.Container != null && !viewModel.Container.IsMain)
                     viewModel.Container.DeleteDownload(viewModel);
 
+                ContainerManager.MainContainer?.RemoveCombinedViewNode(viewModel);
+
                 RemoveDownload(sId);
+                lock (IndexLock)
+                {
+                    DownloadsById.Remove(viewModel.Id);
+                }
                 DownloadViewModels.Remove(viewModel);
-                LogManager.Log(MessageLevel.Info , LogSection.Download, $"Download removed: {viewModel.DownloadName}");
+                RemoveFromStateBucket(viewModel, viewModel.LastCollectionBucket);
+                viewModel.LastCollectionBucket = null;
+                viewModel.ReleaseDetailPage();
             }
             catch (Exception ex)
             {
@@ -207,37 +261,88 @@ namespace HyperDownloadManager.ViewModels.Download
 
             viewModel.Supervisor?.Start();
         }
+        private static void RemoveFromStateBucket(DownloadViewModel downloadViewModel, DownloadState? bucket)
+        {
+            switch (bucket)
+            {
+                case DownloadState.Completed:
+                    Completed.Remove(downloadViewModel);
+                    break;
+                case DownloadState.Paused:
+                    Paused.Remove(downloadViewModel);
+                    break;
+                case DownloadState.Downloading:
+                    Running.Remove(downloadViewModel);
+                    break;
+                case DownloadState.AwaitingOnCondition:
+                    ScheduledDownloads.Remove(downloadViewModel);
+                    break;
+            }
+        }
+
         public static void SetState(DownloadViewModel? downloadViewModel, DownloadState state)
         {
             if (downloadViewModel == null)
                 throw new Exception("download doesn't exist");
 
             downloadViewModel.CurrentState = state;
+            ContainerViewModel? owner = downloadViewModel.Container;
+            if (owner != null)
+            {
+                if (owner.IsMain)
+                {
+                    owner.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                    downloadViewModel.LastMainContainerCountState = state;
+                }
+                else
+                {
+                    owner.OnNodeStateChanged(downloadViewModel.LastContainerCountState, state);
+                    downloadViewModel.LastContainerCountState = state;
+                    ContainerManager.MainContainer?.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                    downloadViewModel.LastMainContainerCountState = state;
+                }
+            }
+            else if (ContainerManager.MainContainer != null)
+            {
+                ContainerManager.MainContainer.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                downloadViewModel.LastMainContainerCountState = state;
+            }
+
+            if (state == DownloadState.Completed || state == DownloadState.Paused || state == DownloadState.Error)
+            {
+                owner?.RefreshProgress();
+                if (owner != ContainerManager.MainContainer)
+                    ContainerManager.MainContainer?.RefreshProgress();
+            }
 
             void ApplyCollections()
             {
-                Running.Remove(downloadViewModel);
-                Paused.Remove(downloadViewModel);
-                Completed.Remove(downloadViewModel);
-                ScheduledDownloads.Remove(downloadViewModel);
+                DownloadState? prevBucket = downloadViewModel.LastCollectionBucket;
+                if (prevBucket == state)
+                    return;
 
-                switch (downloadViewModel.CurrentState)
+                RemoveFromStateBucket(downloadViewModel, prevBucket);
+
+                switch (state)
                 {
                     case DownloadState.Completed:
-                        if (!Completed.Contains(downloadViewModel))
-                            Completed.Add(downloadViewModel);
+                        Completed.Add(downloadViewModel);
+                        downloadViewModel.LastCollectionBucket = DownloadState.Completed;
                         break;
                     case DownloadState.Paused:
-                        if (!Paused.Contains(downloadViewModel))
-                            Paused.Add(downloadViewModel);
+                        Paused.Add(downloadViewModel);
+                        downloadViewModel.LastCollectionBucket = DownloadState.Paused;
                         break;
                     case DownloadState.Downloading:
-                        if (!Running.Contains(downloadViewModel))
-                            Running.Add(downloadViewModel);
+                        Running.Add(downloadViewModel);
+                        downloadViewModel.LastCollectionBucket = DownloadState.Downloading;
                         break;
                     case DownloadState.AwaitingOnCondition:
-                        if (!ScheduledDownloads.Contains(downloadViewModel))
-                            ScheduledDownloads.Add(downloadViewModel);
+                        ScheduledDownloads.Add(downloadViewModel);
+                        downloadViewModel.LastCollectionBucket = DownloadState.AwaitingOnCondition;
+                        break;
+                    default:
+                        downloadViewModel.LastCollectionBucket = null;
                         break;
                 }
             }
@@ -316,7 +421,12 @@ namespace HyperDownloadManager.ViewModels.Download
         }
         public static bool Exist(int downloadId)
         {
-            return DownloadViewModels.Where((download) => download.Id == downloadId).Count() > 0;
+            lock (IndexLock)
+            {
+                if (DownloadsById.ContainsKey(downloadId))
+                    return true;
+            }
+            return GetDownloadViewModel(downloadId) != null;
         }
         #endregion
         #region DownloadLoader
@@ -324,22 +434,32 @@ namespace HyperDownloadManager.ViewModels.Download
         {
             try
             {
-                List<DownloadViewModel> downloadViewModels = LitedbRepo<DownloadViewModel>.Get(LitedbRepo<DownloadViewModel>.DownloadsColName);
-                foreach (DownloadViewModel unsafeDownloadView in downloadViewModels)
+                using (LitedbSync.BeginBatch())
                 {
-                    DownloadViewModel? downloadViewModel = transformDownload(unsafeDownloadView);
-                    if(downloadViewModel != null && downloadViewModel.Container != null)
+                    List<DownloadViewModel> downloadViewModels = LitedbRepo<DownloadViewModel>.Get(LitedbRepo<DownloadViewModel>.DownloadsColName);
+                    foreach (DownloadViewModel unsafeDownloadView in downloadViewModels)
                     {
-                        downloadViewModel.Serialized_id = unsafeDownloadView.Serialized_id;
-                        DownloadViewModels.Add(downloadViewModel);
-                        downloadViewModel.Container.AddDownload(downloadViewModel);
-                        SetTriggers(downloadViewModel);
+                        DownloadViewModel? downloadViewModel = transformDownload(unsafeDownloadView);
+                        if (downloadViewModel != null && downloadViewModel.Container != null)
+                        {
+                            downloadViewModel.Serialized_id = unsafeDownloadView.Serialized_id;
+                            lock (IndexLock)
+                            {
+                                DownloadsById[downloadViewModel.Id] = downloadViewModel;
+                            }
+                            DownloadViewModels.Add(downloadViewModel);
+                            downloadViewModel.Container.ImportLoadedDownload(downloadViewModel);
+                            if (!downloadViewModel.Container.IsMain)
+                            {
+                                ContainerManager.MainContainer?.AddCombinedViewNode(downloadViewModel);
+                            }
+                            SetTriggers(downloadViewModel);
+                        }
+                        else
+                        {
+                            LogManager.Log(MessageLevel.Error, LogSection.Loader, $"fail to load download: {unsafeDownloadView.CurrentFileName}", true);
+                        }
                     }
-                    else
-                    {
-                        LogManager.Log(MessageLevel.Error, LogSection.Loader, $"fail to load download: {unsafeDownloadView.CurrentFileName}",true);
-                    }
-
                 }
             }
             catch (Exception ex)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -14,6 +15,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.DownloadDialog;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
@@ -31,14 +33,31 @@ namespace HyperDownloadManager.Views
     /// </summary>
     public partial class Downloads : Page
     {
-        int selected_id = 0;
+        private int selected_id = 0;
+        private DownloadViewModel? selectedDownload;
+        private ContainerViewModel? lastSyncedContainer;
+        private readonly DispatcherTimer searchDebounceTimer;
+        private readonly DispatcherTimer containerProgressTimer;
+
         public Downloads()
         {
             InitializeComponent();
-            DelDownload.IsEnabled = false;
-            ContainerCombo.DataContext = ContainerManager.Containers;
+            searchDebounceTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(120)
+            };
+            searchDebounceTimer.Tick += SearchDebounceTimer_Tick;
 
-            if(ContainerManager.CurrentContainer == null)
+            containerProgressTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(500)
+            };
+            containerProgressTimer.Tick += ContainerProgressTimer_Tick;
+
+            DelDownload.IsEnabled = false;
+            ContainerTabsControl.ItemsSource = ContainerManager.Containers;
+
+            if (ContainerManager.CurrentContainer == null)
             {
                 if (ContainerManager.MainContainer != null)
                     ContainerManager.ChooseContainer(ContainerManager.MainContainer.Id);
@@ -48,45 +67,111 @@ namespace HyperDownloadManager.Views
                 {
                     throw new Exception("No container exist to load");
                 }
-
             }
 
             downloadscontainer.ItemsSource = ContainerManager.CurrentContainer?.Nodes;
             this.DataContext = ContainerManager.CurrentContainer;
-            ContainerManager.OnSelectedContainerChanged += ContainerManager_OnSelectedContainerChanged;
+            lastSyncedContainer = ContainerManager.CurrentContainer;
             DelDownload.IsEnabled = false;
             stateButton.IsEnabled = false;
             Filter_MouseLeftButtonDown(CompletedFilter, null);
+
+            Loaded += Downloads_Loaded;
+            Unloaded += Downloads_Unloaded;
+        }
+
+        private void Downloads_Loaded(object sender, RoutedEventArgs e)
+        {
+            ContainerManager.OnSelectedContainerChanged -= ContainerManager_OnSelectedContainerChanged;
+            ContainerManager.OnSelectedContainerChanged += ContainerManager_OnSelectedContainerChanged;
+
+            if (!ReferenceEquals(lastSyncedContainer, ContainerManager.CurrentContainer))
+            {
+                ContainerManager_OnSelectedContainerChanged(null, EventArgs.Empty);
+            }
+            else
+            {
+                RefreshAllContainerSummaries();
+            }
+
+            containerProgressTimer.Start();
+        }
+
+        private void Downloads_Unloaded(object sender, RoutedEventArgs e)
+        {
+            containerProgressTimer.Stop();
+            searchDebounceTimer.Stop();
+            ContainerManager.OnSelectedContainerChanged -= ContainerManager_OnSelectedContainerChanged;
+        }
+
+        private void ContainerProgressTimer_Tick(object? sender, EventArgs e)
+        {
+            bool hasRunning = DownloadManager.Running.Count > 0;
+            bool hasScheduled = false;
+            foreach (ContainerViewModel c in ContainerManager.Containers)
+            {
+                if (c.IsWaitingOnSchedule)
+                {
+                    hasScheduled = true;
+                    c.RefreshScheduleStatusText();
+                }
+                if (hasRunning && (c.HasActiveDownloads || c == ContainerManager.CurrentContainer))
+                {
+                    c.RefreshProgress();
+                }
+            }
+
+            if (!hasRunning && !hasScheduled)
+            {
+                // Still keep progress current once; cheap idle check
+                ContainerManager.CurrentContainer?.RefreshProgress();
+            }
+        }
+
+        private static void RefreshAllContainerSummaries()
+        {
+            foreach (ContainerViewModel c in ContainerManager.Containers)
+            {
+                c.RefreshProgress();
+                c.RefreshScheduleStatusText();
+            }
+        }
+
+        private void SearchDebounceTimer_Tick(object? sender, EventArgs e)
+        {
+            searchDebounceTimer.Stop();
+            ApplySearchAndFilter();
         }
         private void ContainerManager_OnSelectedContainerChanged(object? sender, EventArgs e)
         {
-            ContainerCombo.DataContext = ContainerManager.Containers;
+            ContainerTabsControl.ItemsSource = ContainerManager.Containers;
             this.DataContext = ContainerManager.CurrentContainer;
+            lastSyncedContainer = ContainerManager.CurrentContainer;
+            ContainerManager.CurrentContainer?.RefreshProgress();
+            ContainerManager.CurrentContainer?.RefreshScheduleStatusText();
             ClearSelection();
             ApplySearchAndFilter();
         }
 
         public void FocusDownloadList()
         {
-            DownloadScroller.Focus();
-        }
-
-        private List<DownloadViewModel> GetVisibleDownloads()
-        {
-            return downloadscontainer.Items.OfType<DownloadViewModel>().ToList();
+            downloadscontainer.Focus();
         }
 
         private DownloadViewModel? GetSelectedDownload()
         {
-            if (selected_id == 0)
+            if (selected_id == 0 || selectedDownload == null)
                 return null;
-            return GetVisibleDownloads().FirstOrDefault(d => d.Id == selected_id);
+            return MatchesCurrentFilter(selectedDownload) ? selectedDownload : null;
         }
 
         private void ClearSelection()
         {
-            foreach (var downloadView in DownloadManager.DownloadViewModels)
-                downloadView.Selected = false;
+            if (selectedDownload != null)
+            {
+                selectedDownload.Selected = false;
+                selectedDownload = null;
+            }
 
             selected_id = 0;
             DelDownload.IsEnabled = false;
@@ -100,9 +185,10 @@ namespace HyperDownloadManager.Views
 
         private void SelectDownloadRow(DownloadViewModel downloadViewModel, bool scrollIntoView = false)
         {
-            foreach (var downloadView in DownloadManager.DownloadViewModels)
-                downloadView.Selected = false;
+            if (selectedDownload != null && !ReferenceEquals(selectedDownload, downloadViewModel))
+                selectedDownload.Selected = false;
 
+            selectedDownload = downloadViewModel;
             downloadViewModel.Selected = true;
             downloadViewModel.ErrorMessage = "";
             selected_id = downloadViewModel.Id;
@@ -112,10 +198,7 @@ namespace HyperDownloadManager.Views
 
             if (scrollIntoView)
             {
-                if (downloadscontainer.ItemContainerGenerator.ContainerFromItem(downloadViewModel) is FrameworkElement element)
-                {
-                    element.BringIntoView();
-                }
+                downloadscontainer.ScrollIntoView(downloadViewModel);
             }
         }
 
@@ -180,7 +263,7 @@ namespace HyperDownloadManager.Views
                 }
                 else if (!downloadViewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
                 {
-                    GlobalSupervisor.MainWindow.mainFrame.Content = downloadViewModel.DetailPage;
+                    GlobalSupervisor.MainWindow.mainFrame.Content = downloadViewModel.GetOrCreateDetailPage();
                 }
             }
             catch (Exception ex)
@@ -213,120 +296,137 @@ namespace HyperDownloadManager.Views
         }
         #region TopButtonsEvents
         #region ContainerEvents
-        private void ContainerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ContainerTab_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (ContainerCombo.Items.Count == 1)
+            if (sender is FrameworkElement fe && fe.Tag is int id && ContainerManager.ContainerExist(id))
             {
-                ContainerManager.ChooseContainer(ContainerManager.MainContainer.Id);
-                ApplySearchAndFilter();
+                var target = ContainerManager.GetContainer(id);
+                target.IsHighLighted = false;
+                SelectContainer(target);
             }
-            else
-            {
-                if(sender is ComboBox comboBox && comboBox.SelectedItem is ContainerViewModel selected)
-                {
-                    int id = selected.Id;
-                    selected.IsHighLighted = false;
-                    ContainerManager.ChooseContainer(id);
-                    ApplySearchAndFilter();
-                }
-            }
-
         }
+
+        private void ContainerTabsScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (sender is ScrollViewer sv)
+            {
+                sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+                e.Handled = true;
+            }
+        }
+
         public void SelectContainer(ContainerViewModel viewModel)
         {
-            this.ContainerCombo.SelectedItem = viewModel;
             ContainerManager.ChooseContainer(viewModel.Id);
         }
+
         private void containerAdd_Click(object sender, RoutedEventArgs e)
         {
             DialogManager.ShowDialog("", new NewContainerDialog());
         }
+
+        private void ActiveContainerSettings_Click(object sender, RoutedEventArgs e)
+        {
+            var current = ContainerManager.CurrentContainer;
+            if (current != null && !current.IsMain)
+            {
+                DialogManager.ShowDialog("", new ContainerSettingsView(current));
+            }
+        }
+
+        private void CancelContainerSchedule_Click(object sender, MouseButtonEventArgs e)
+        {
+            ContainerManager.CurrentContainer?.CancelSchedule();
+        }
+
+        private async void ContainerStartAllBtn_Click(object sender, RoutedEventArgs e)
+        {
+            await StartContainerWithScheduleCheckAsync(ContainerManager.CurrentContainer);
+        }
+
+        private async void ContainerStopAllBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ContainerViewModel? containerViewModel = ContainerManager.CurrentContainer;
+            if (containerViewModel != null)
+            {
+                if (await DialogManager.ShowMessageBox("Do you want to stop all active downloads in this container?", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
+                {
+                    containerViewModel.PauseAllDownload();
+                }
+            }
+        }
+
+        private static async Task StartContainerWithScheduleCheckAsync(ContainerViewModel? containerViewModel)
+        {
+            if (containerViewModel == null)
+                return;
+
+            if (containerViewModel.StartConditionInfo.StartMode != ContainerStartMode.Instant || containerViewModel.IsWaitingOnSchedule)
+            {
+                string info = containerViewModel.ScheduleStatusText;
+                if (string.IsNullOrWhiteSpace(info))
+                {
+                    info = containerViewModel.StartConditionInfo.StartMode == ContainerStartMode.AbsoluteTime
+                        ? containerViewModel.StartConditionInfo.StartIn.ToString("g")
+                        : containerViewModel.StartConditionInfo.StartAt.ToString();
+                }
+
+                var result = await DialogManager.ShowMessageBox(
+                    $"This container is scheduled ({info}).\nDo you want to start all its downloads right now?",
+                    MessageLevel.Warning,
+                    ButtonOrder.YESNO,
+                    true);
+                if (result == MessageBoxStatus.YES)
+                {
+                    containerViewModel.StartAllDownload(ignoreCondition: true);
+                }
+            }
+            else
+            {
+                containerViewModel.StartAllDownload(ignoreCondition: false);
+            }
+        }
+
         private void ContainerSettingMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
+            if (sender is MenuItem item && item.Tag is int id && ContainerManager.ContainerExist(id))
             {
-                int id = (int)(item.Tag);
                 ContainerViewModel containerViewModel = ContainerManager.GetContainer(id);
                 DialogManager.ShowDialog("", new ContainerSettingsView(containerViewModel));
             }
         }
 
-        private async void containerStart_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            ContainerViewModel? containerViewModel = ContainerManager.CurrentContainer;
-            if(containerViewModel != null)
-            {
-                if (containerViewModel.StartConditionInfo.StartMode != ContainerStartMode.Instant)
-                {
-                    string info = containerViewModel.StartConditionInfo.StartMode == ContainerStartMode.AbsoluteTime ? containerViewModel.StartConditionInfo.StartIn.ToString() : containerViewModel.StartConditionInfo.StartAt.ToString();
-                    var result = await DialogManager.ShowMessageBox($"this container is scheduled to start all its downloads in {info}\nDo you want to start them all now?", MessageLevel.Warning, ButtonOrder.YESNO, true);
-                    if (result != null && result == MessageBoxStatus.YES)
-                    {
-                        containerViewModel.StartAllDownload(true);
-                    }
-                }
-                else
-                {
-                    containerViewModel.StartAllDownload(false);
-                }
-            }
-        }
-
-        private async void containerStop_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            ContainerViewModel? containerViewModel = ContainerManager.CurrentContainer;
-            if (containerViewModel != null)
-            {
-                if (await DialogManager.ShowMessageBox("Do you want to Pause all download in container?\nthis may cause Data Loss\nbecause some download may not have Resume ability.", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
-                {
-                    containerViewModel.PauseAllDownload();
-                }
-            }
-        }
         private async void ContainerRunAllMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
+            if (sender is MenuItem item && item.Tag is int id && ContainerManager.ContainerExist(id))
             {
-                int id = (int)(item.Tag);
                 ContainerViewModel containerViewModel = ContainerManager.GetContainer(id);
-                if(containerViewModel.StartConditionInfo.StartMode != ContainerStartMode.Instant)
-                {
-                    string info = containerViewModel.StartConditionInfo.StartMode == ContainerStartMode.AbsoluteTime ? containerViewModel.StartConditionInfo.StartIn.ToString() : containerViewModel.StartConditionInfo.StartAt.ToString();
-                    var result = await DialogManager.ShowMessageBox($"this container is scheduled to start all its downloads in {info}\nDo you want to start them all now?", MessageLevel.Warning, ButtonOrder.YESNO, true);
-                    if(result != null && result == MessageBoxStatus.YES)
-                    {
-                        containerViewModel.StartAllDownload(true);
-                    }
-                }
-                else
-                {
-                    containerViewModel.StartAllDownload();
-                }
+                await StartContainerWithScheduleCheckAsync(containerViewModel);
             }
         }
 
         private async void ContainerPauseAllMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            if (await DialogManager.ShowMessageBox("Do you want to Pause all download in container?\nthis may cause Data Loss\nbecause some download may not have Resume ability.", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
+            if (sender is MenuItem item && item.Tag is int id && ContainerManager.ContainerExist(id))
             {
-                if (sender is MenuItem item)
+                if (await DialogManager.ShowMessageBox("Do you want to stop all active downloads in this container?", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
                 {
-                    int id = (int)(item.Tag);
                     ContainerViewModel containerViewModel = ContainerManager.GetContainer(id);
                     containerViewModel.PauseAllDownload();
                 }
             }
         }
+
         private async void ContainerRemoveMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item)
+            if (sender is MenuItem item && item.Tag is int id && ContainerManager.ContainerExist(id))
             {
-                int id = (int)(item.Tag);
                 ContainerViewModel containerViewModel = ContainerManager.GetContainer(id);
                 if (await DialogManager.ShowMessageBox("Do you want to Remove this container?\nAll Downloads inside will remove!", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
                 {
                     ContainerManager.RemoveContainer(containerViewModel, true);
-                    ContainerCombo.SelectedItem = ContainerManager.MainContainer;
+                    if (ContainerManager.MainContainer != null)
+                        SelectContainer(ContainerManager.MainContainer);
                 }
             }
         }
@@ -416,7 +516,7 @@ namespace HyperDownloadManager.Views
             DownloadViewModel? viewModel = GetDownloadFromMenuItem(sender);
             if (viewModel != null && !viewModel.IsSeparateWindowOpen && GlobalSupervisor.MainWindow != null)
             {
-                GlobalSupervisor.MainWindow.mainFrame.Content = viewModel.DetailPage;
+                GlobalSupervisor.MainWindow.mainFrame.Content = viewModel.GetOrCreateDetailPage();
             }
         }
 
@@ -426,7 +526,6 @@ namespace HyperDownloadManager.Views
             if (viewModel != null && !string.IsNullOrWhiteSpace(viewModel.CurrentUrl))
             {
                 Clipboard.SetText(viewModel.CurrentUrl);
-                LogManager.Log(MessageLevel.Info, LogSection.Download, $"Copied URL for: {viewModel.DownloadName}");
             }
         }
 
@@ -436,6 +535,8 @@ namespace HyperDownloadManager.Views
             if (viewModel != null &&
                 await DialogManager.ShowMessageBox("Do you want to Remove this Download?\nFile will be removed", MessageLevel.Warning, ButtonOrder.YESNO, false) == MessageBoxStatus.YES)
             {
+                if (ReferenceEquals(selectedDownload, viewModel))
+                    ClearSelection();
                 DownloadManager.Remove(viewModel);
             }
         }
@@ -443,10 +544,10 @@ namespace HyperDownloadManager.Views
         private void downloadSettingsContext_Click(object sender, RoutedEventArgs e)
         {
             DownloadViewModel? downloadViewModel = GetDownloadFromMenuItem(sender);
-            if (downloadViewModel != null && downloadViewModel.DownloadSettingsPage != null)
+            if (downloadViewModel != null)
             {
-                downloadViewModel.DownloadSettingsPage = new DownloadSettingsView(downloadViewModel);
-                DialogManager.ShowDialog("Download Settings", downloadViewModel.DownloadSettingsPage, DialogMode.InApp);
+                var settingsPage = new DownloadSettingsView(downloadViewModel);
+                DialogManager.ShowDialog("Download Settings", settingsPage, DialogMode.InApp);
             }
         }
 
@@ -490,19 +591,16 @@ namespace HyperDownloadManager.Views
 
         private void DownloadScroller_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            ScrollViewer scrollViewer = (ScrollViewer)sender;
-            Point clickPoint = e.GetPosition(scrollViewer);
             bool isItemClicked = false;
-            DelDownload.IsEnabled = false;
-            stateButton.IsEnabled = false;
-            foreach (var item in downloadscontainer.Items)
+            DependencyObject? current = e.OriginalSource as DependencyObject;
+            while (current != null && !ReferenceEquals(current, downloadscontainer))
             {
-                var itemContainer = downloadscontainer.ItemContainerGenerator.ContainerFromItem(item) as FrameworkElement;
-                if (itemContainer != null && itemContainer.IsMouseOver)
+                if (current is ListBoxItem || (current is FrameworkElement fe && fe.DataContext is DownloadViewModel))
                 {
                     isItemClicked = true;
                     break;
                 }
+                current = VisualTreeHelper.GetParent(current);
             }
 
             if (!isItemClicked)
@@ -559,7 +657,8 @@ namespace HyperDownloadManager.Views
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            ApplySearchAndFilter();
+            searchDebounceTimer.Stop();
+            searchDebounceTimer.Start();
         }
 
         private void FilterButton_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)
@@ -587,7 +686,7 @@ namespace HyperDownloadManager.Views
 
             int currentIndex = ContainerManager.CurrentContainer != null
                 ? ContainerManager.Containers.IndexOf(ContainerManager.CurrentContainer)
-                : ContainerCombo.SelectedIndex;
+                : 0;
 
             int nextIndex = KeyboardHelper.GetNextCircularIndex(currentIndex, count);
             if (nextIndex >= 0 && nextIndex < count)
@@ -598,23 +697,24 @@ namespace HyperDownloadManager.Views
 
         private void NavigateSelection(int delta, bool toStart = false, bool toEnd = false)
         {
-            List<DownloadViewModel> visible = GetVisibleDownloads();
-            if (visible.Count == 0)
+            int count = downloadscontainer.Items.Count;
+            if (count == 0)
                 return;
 
-            int currentIndex = selected_id != 0
-                ? visible.FindIndex(d => d.Id == selected_id)
+            int currentIndex = selectedDownload != null
+                ? downloadscontainer.Items.IndexOf(selectedDownload)
                 : -1;
 
             int targetIndex = toStart
                 ? 0
                 : toEnd
-                    ? visible.Count - 1
-                    : KeyboardHelper.GetNextListIndex(currentIndex, visible.Count, delta);
+                    ? count - 1
+                    : KeyboardHelper.GetNextListIndex(currentIndex, count, delta);
 
-            if (targetIndex >= 0 && targetIndex < visible.Count)
+            if (targetIndex >= 0 && targetIndex < count &&
+                downloadscontainer.Items[targetIndex] is DownloadViewModel target)
             {
-                SelectDownloadRow(visible[targetIndex], scrollIntoView: true);
+                SelectDownloadRow(target, scrollIntoView: true);
                 FocusDownloadList();
             }
         }
@@ -637,16 +737,15 @@ namespace HyperDownloadManager.Views
                 DialogManager.ShowDialog("New Download", new NewDownloadDialog(url, targetContainer));
                 return true;
             }
-            catch (Exception ex)
+            catch
             {
-                LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Failed to read clipboard URL: {ex.Message}");
                 return false;
             }
         }
 
         public void HandleKeyDown(KeyEventArgs e)
         {
-            if (ContainerCombo.IsDropDownOpen || KeyboardHelper.IsOpenDropDownOrMenu())
+            if (KeyboardHelper.IsOpenDropDownOrMenu())
                 return;
 
             ModifierKeys modifiers = Keyboard.Modifiers;
@@ -719,7 +818,7 @@ namespace HyperDownloadManager.Views
                     return;
                 }
 
-                if (e.Key == Key.Enter && GetVisibleDownloads().Count > 0)
+                if (e.Key == Key.Enter && downloadscontainer.Items.Count > 0)
                 {
                     if (GetSelectedDownload() == null)
                         NavigateSelection(0, toStart: true);
@@ -745,7 +844,6 @@ namespace HyperDownloadManager.Views
                         if (!string.IsNullOrWhiteSpace(selected.CurrentUrl))
                         {
                             Clipboard.SetText(selected.CurrentUrl);
-                            LogManager.Log(MessageLevel.Info, LogSection.Download, $"Copied URL for: {selected.DownloadName}");
                         }
                         e.Handled = true;
                         return;
@@ -765,10 +863,10 @@ namespace HyperDownloadManager.Views
                         e.Handled = true;
                         return;
                     case Key.E:
-                        if (!selected.IsCompleted && selected.DownloadSettingsPage != null)
+                        if (!selected.IsCompleted)
                         {
-                            selected.DownloadSettingsPage = new DownloadSettingsView(selected);
-                            DialogManager.ShowDialog("Download Settings", selected.DownloadSettingsPage, DialogMode.InApp);
+                            var settingsPage = new DownloadSettingsView(selected);
+                            DialogManager.ShowDialog("Download Settings", settingsPage, DialogMode.InApp);
                         }
                         e.Handled = true;
                         return;
@@ -834,6 +932,34 @@ namespace HyperDownloadManager.Views
             }
         }
 
+        private bool MatchesCurrentFilter(DownloadViewModel v)
+        {
+            if (AllRunningFilter.Visibility == Visibility.Visible)
+            {
+                if (!v.IsWorking)
+                    return false;
+            }
+            else if (PausedFilter.Visibility == Visibility.Visible)
+            {
+                if (v.IsWorking || v.IsCompleted)
+                    return false;
+            }
+            else if (CompletedFilter.Visibility == Visibility.Visible)
+            {
+                if (!v.IsCompleted)
+                    return false;
+            }
+
+            string query = SearchBox.Text?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(query))
+            {
+                if (!(v.DownloadName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                    return false;
+            }
+
+            return true;
+        }
+
         private void ApplySearchAndFilter()
         {
             var nodes = ContainerManager.CurrentContainer?.Nodes;
@@ -843,21 +969,56 @@ namespace HyperDownloadManager.Views
                 return;
             }
 
-            IEnumerable<DownloadViewModel> filtered = nodes;
-            if (AllRunningFilter.Visibility == Visibility.Visible)
-                filtered = filtered.Where(v => v.IsWorking);
-            else if (PausedFilter.Visibility == Visibility.Visible)
-                filtered = filtered.Where(v => !v.IsWorking && !v.IsCompleted);
-            else if (CompletedFilter.Visibility == Visibility.Visible)
-                filtered = filtered.Where(v => v.IsCompleted);
-
-            string query = SearchBox.Text?.Trim() ?? string.Empty;
-            if (!string.IsNullOrEmpty(query))
+            if (!ReferenceEquals(downloadscontainer.ItemsSource, nodes))
             {
-                filtered = filtered.Where(x => x.DownloadName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+                downloadscontainer.ItemsSource = nodes;
             }
 
-            downloadscontainer.ItemsSource = filtered;
+            ICollectionView view = CollectionViewSource.GetDefaultView(nodes);
+            if (view == null)
+                return;
+
+            bool filterRunning = AllRunningFilter.Visibility == Visibility.Visible;
+            bool filterPaused = PausedFilter.Visibility == Visibility.Visible;
+            bool filterCompleted = CompletedFilter.Visibility == Visibility.Visible;
+            string query = SearchBox.Text?.Trim() ?? string.Empty;
+
+            if (!filterRunning && !filterPaused && !filterCompleted && string.IsNullOrEmpty(query))
+            {
+                view.Filter = null;
+            }
+            else
+            {
+                view.Filter = item =>
+                {
+                    if (item is not DownloadViewModel v)
+                        return false;
+                    if (filterRunning && !v.IsWorking)
+                        return false;
+                    if (filterPaused && (v.IsWorking || v.IsCompleted))
+                        return false;
+                    if (filterCompleted && !v.IsCompleted)
+                        return false;
+                    if (!string.IsNullOrEmpty(query) &&
+                        !(v.DownloadName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                    {
+                        return false;
+                    }
+                    return true;
+                };
+            }
+
+            if (view is ICollectionViewLiveShaping liveShaping && liveShaping.CanChangeLiveFiltering)
+            {
+                bool statusFilterActive = filterRunning || filterPaused || filterCompleted;
+                liveShaping.LiveFilteringProperties.Clear();
+                if (statusFilterActive)
+                {
+                    liveShaping.LiveFilteringProperties.Add(nameof(DownloadViewModel.IsWorking));
+                    liveShaping.LiveFilteringProperties.Add(nameof(DownloadViewModel.IsCompleted));
+                }
+                liveShaping.IsLiveFiltering = statusFilterActive;
+            }
         }
 
         private void Filter_MouseLeftButtonDown(object sender, MouseButtonEventArgs? e)

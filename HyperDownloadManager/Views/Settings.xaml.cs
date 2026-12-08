@@ -55,7 +55,6 @@ namespace HyperDownloadManager.Views
             }
             catch
             {
-                LogManager.Log(MessageLevel.Warning, LogSection.Setting, "Cannot switch pages");
             }
         }
 

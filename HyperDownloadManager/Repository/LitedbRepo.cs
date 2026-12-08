@@ -1,16 +1,76 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Text.Json.Nodes;
-using System.Threading.Tasks;
 using LiteDB;
 
 namespace HyperDownloadManager.Repository
 {
-    internal static class LitedbSync
+    public static class LitedbSync
     {
         public static readonly object DbLock = new object();
+        private static LiteDatabase? activeBatchDb;
+        private static string? activeBatchPath;
+        private static int batchDepth;
+
+        public static IDisposable BeginBatch()
+        {
+            string dbPath = GetDbPath();
+            lock (DbLock)
+            {
+                if (batchDepth == 0 || !string.Equals(activeBatchPath, dbPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    activeBatchDb?.Dispose();
+                    activeBatchDb = new LiteDatabase(dbPath);
+                    activeBatchPath = dbPath;
+                }
+                batchDepth++;
+            }
+            return new BatchScope();
+        }
+
+        internal static string GetDbPath()
+        {
+            return System.IO.Path.Combine(PathManager.GetPathDirectoryInfo("DataBase"), "DeepDownloads.db");
+        }
+
+        internal static LiteDatabase AcquireDatabase(string dbPath, out bool shouldDispose)
+        {
+            if (batchDepth > 0 &&
+                activeBatchDb != null &&
+                string.Equals(activeBatchPath, dbPath, StringComparison.OrdinalIgnoreCase))
+            {
+                shouldDispose = false;
+                return activeBatchDb;
+            }
+
+            shouldDispose = true;
+            return new LiteDatabase(dbPath);
+        }
+
+        private sealed class BatchScope : IDisposable
+        {
+            private bool disposed;
+
+            public void Dispose()
+            {
+                if (disposed)
+                    return;
+                disposed = true;
+
+                lock (DbLock)
+                {
+                    if (batchDepth > 0)
+                        batchDepth--;
+
+                    if (batchDepth == 0)
+                    {
+                        try { activeBatchDb?.Dispose(); } catch { }
+                        activeBatchDb = null;
+                        activeBatchPath = null;
+                    }
+                }
+            }
+        }
     }
 
     public static class LitedbRepo<T>
@@ -21,11 +81,6 @@ namespace HyperDownloadManager.Repository
         public const string NetSettingsColName = "NetSettings";
         public const string GeneralSettingsColName = "GeneralSettings";
 
-        private static string GetDbPath()
-        {
-            return System.IO.Path.Combine(PathManager.GetPathDirectoryInfo("DataBase"), "DeepDownloads.db");
-        }
-
         public static BsonValue? Add(T entity, string ColName)
         {
             if (entity == null)
@@ -33,10 +88,19 @@ namespace HyperDownloadManager.Repository
 
             lock (LitedbSync.DbLock)
             {
-                using var db = new LiteDatabase(GetDbPath());
-                var coll = db.GetCollection<T>(ColName);
-                coll.EnsureIndex("id");
-                return coll.Insert(entity);
+                string path = LitedbSync.GetDbPath();
+                LiteDatabase db = LitedbSync.AcquireDatabase(path, out bool shouldDispose);
+                try
+                {
+                    var coll = db.GetCollection<T>(ColName);
+                    coll.EnsureIndex("id");
+                    return coll.Insert(entity);
+                }
+                finally
+                {
+                    if (shouldDispose)
+                        db.Dispose();
+                }
             }
         }
 
@@ -44,9 +108,18 @@ namespace HyperDownloadManager.Repository
         {
             lock (LitedbSync.DbLock)
             {
-                using var db = new LiteDatabase(GetDbPath());
-                var coll = db.GetCollection<T>(ColName);
-                return coll.FindAll().ToList();
+                string path = LitedbSync.GetDbPath();
+                LiteDatabase db = LitedbSync.AcquireDatabase(path, out bool shouldDispose);
+                try
+                {
+                    var coll = db.GetCollection<T>(ColName);
+                    return coll.FindAll().ToList();
+                }
+                finally
+                {
+                    if (shouldDispose)
+                        db.Dispose();
+                }
             }
         }
 
@@ -54,9 +127,18 @@ namespace HyperDownloadManager.Repository
         {
             lock (LitedbSync.DbLock)
             {
-                using var db = new LiteDatabase(GetDbPath());
-                var coll = db.GetCollection<T>(ColName);
-                return coll.FindById(id);
+                string path = LitedbSync.GetDbPath();
+                LiteDatabase db = LitedbSync.AcquireDatabase(path, out bool shouldDispose);
+                try
+                {
+                    var coll = db.GetCollection<T>(ColName);
+                    return coll.FindById(id);
+                }
+                finally
+                {
+                    if (shouldDispose)
+                        db.Dispose();
+                }
             }
         }
 
@@ -64,9 +146,18 @@ namespace HyperDownloadManager.Repository
         {
             lock (LitedbSync.DbLock)
             {
-                using var db = new LiteDatabase(GetDbPath());
-                var coll = db.GetCollection<T>(ColName);
-                coll.Delete(id);
+                string path = LitedbSync.GetDbPath();
+                LiteDatabase db = LitedbSync.AcquireDatabase(path, out bool shouldDispose);
+                try
+                {
+                    var coll = db.GetCollection<T>(ColName);
+                    coll.Delete(id);
+                }
+                finally
+                {
+                    if (shouldDispose)
+                        db.Dispose();
+                }
             }
         }
 
@@ -74,8 +165,17 @@ namespace HyperDownloadManager.Repository
         {
             lock (LitedbSync.DbLock)
             {
-                using var db = new LiteDatabase(GetDbPath());
-                db.DropCollection(ColName);
+                string path = LitedbSync.GetDbPath();
+                LiteDatabase db = LitedbSync.AcquireDatabase(path, out bool shouldDispose);
+                try
+                {
+                    db.DropCollection(ColName);
+                }
+                finally
+                {
+                    if (shouldDispose)
+                        db.Dispose();
+                }
             }
         }
 
@@ -83,9 +183,18 @@ namespace HyperDownloadManager.Repository
         {
             lock (LitedbSync.DbLock)
             {
-                using var db = new LiteDatabase(GetDbPath());
-                var coll = db.GetCollection<T>(ColName);
-                coll.Update(id, entity);
+                string path = LitedbSync.GetDbPath();
+                LiteDatabase db = LitedbSync.AcquireDatabase(path, out bool shouldDispose);
+                try
+                {
+                    var coll = db.GetCollection<T>(ColName);
+                    coll.Update(id, entity);
+                }
+                finally
+                {
+                    if (shouldDispose)
+                        db.Dispose();
+                }
             }
         }
     }

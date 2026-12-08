@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -35,7 +36,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
         private long receivedBytes = 0;
         private long agoReceivedBytes = 0;
         private bool corePrepared = false;
-        private byte[] buffer = new byte[2048];
+        private byte[]? buffer;
         private HttpMessageHandler? httpHandler;
         private ProxyViewModel? configuredProxy;
         private List<string>? workingHeaders;
@@ -1144,52 +1145,58 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     GlobalSupervisor.NetworkSettingsViewModel?.BufferSize ?? 65536u,
                     16384u,
                     4u * 1024u * 1024u);
-                byte[] localBuffer = new byte[configuredBuffer];
-
-                long ComputeRemaining()
+                byte[] localBuffer = ArrayPool<byte>.Shared.Rent(configuredBuffer);
+                try
                 {
-                    if (section.EndOffset >= 0)
-                        return section.GetUnreservedRemainingBytes();
-                    return expectedResponseWriteBytes.HasValue
-                        ? Math.Max(0L, expectedResponseWriteBytes.Value - writtenThisRun)
-                        : long.MaxValue;
+                    long ComputeRemaining()
+                    {
+                        if (section.EndOffset >= 0)
+                            return section.GetUnreservedRemainingBytes();
+                        return expectedResponseWriteBytes.HasValue
+                            ? Math.Max(0L, expectedResponseWriteBytes.Value - writtenThisRun)
+                            : long.MaxValue;
+                    }
+
+                    long remaining = ComputeRemaining();
+
+                    using Stream siteContentStream = await responseMessage.Content.ReadAsStreamAsync(cancellationToken);
+                    while (remaining > 0 && !cancellationToken.IsCancellationRequested)
+                    {
+                        if (canContinue != null && !canContinue(0))
+                            return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
+
+                        int toRead = (int)Math.Min(configuredBuffer, remaining);
+                        int readBytes = await siteContentStream.ReadAsync(localBuffer.AsMemory(0, toRead), cancellationToken);
+                        if (cancellationToken.IsCancellationRequested)
+                            return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
+
+                        if (readBytes == 0)
+                            break;
+
+                        int bytesToWrite = section.ReserveWriteBytes(readBytes);
+                        if (bytesToWrite <= 0)
+                            break;
+
+                        if (canContinue != null && !canContinue(bytesToWrite))
+                            return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
+
+                        await outputStream.WriteAsync(localBuffer.AsMemory(0, bytesToWrite), cancellationToken);
+                        section.CommitWriteBytes(bytesToWrite);
+                        writtenThisRun += bytesToWrite;
+                        onBytesWritten?.Invoke(bytesToWrite);
+
+                        if (bytesToWrite < readBytes)
+                            break;
+
+                        remaining = ComputeRemaining();
+                    }
+
+                    await outputStream.FlushAsync(cancellationToken);
                 }
-
-                long remaining = ComputeRemaining();
-
-                using Stream siteContentStream = await responseMessage.Content.ReadAsStreamAsync(cancellationToken);
-                while (remaining > 0 && !cancellationToken.IsCancellationRequested)
+                finally
                 {
-                    if (canContinue != null && !canContinue(0))
-                        return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
-
-                    int toRead = (int)Math.Min(localBuffer.Length, remaining);
-                    int readBytes = await siteContentStream.ReadAsync(localBuffer.AsMemory(0, toRead), cancellationToken);
-                    if (cancellationToken.IsCancellationRequested)
-                        return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
-
-                    if (readBytes == 0)
-                        break;
-
-                    int bytesToWrite = section.ReserveWriteBytes(readBytes);
-                    if (bytesToWrite <= 0)
-                        break;
-
-                    if (canContinue != null && !canContinue(bytesToWrite))
-                        return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
-
-                    await outputStream.WriteAsync(localBuffer.AsMemory(0, bytesToWrite), cancellationToken);
-                    section.CommitWriteBytes(bytesToWrite);
-                    writtenThisRun += bytesToWrite;
-                    onBytesWritten?.Invoke(bytesToWrite);
-
-                    if (bytesToWrite < readBytes)
-                        break;
-
-                    remaining = ComputeRemaining();
+                    ArrayPool<byte>.Shared.Return(localBuffer);
                 }
-
-                await outputStream.FlushAsync(cancellationToken);
 
                 if (cancellationToken.IsCancellationRequested)
                     return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
@@ -1219,6 +1226,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 return new SectionDownloadResult(SectionDownloadStatus.Completed, writtenThisRun);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                try { outputStream.Flush(); } catch { }
+                return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
             {
                 try { outputStream.Flush(); } catch { }
                 return new SectionDownloadResult(SectionDownloadStatus.Cancelled, writtenThisRun, FailureKind: SectionDownloadFailureKind.Cancelled);
@@ -1324,7 +1336,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                     expectedTotalBytes = offset + contentLength;
 
                 int bufferSize = (int)Math.Clamp(GlobalSupervisor.NetworkSettingsViewModel?.BufferSize ?? 65536u, 16384u, 4u * 1024u * 1024u);
-                if (buffer.Length != bufferSize)
+                if (buffer == null || buffer.Length != bufferSize)
                     buffer = new byte[bufferSize];
 
                 this.Completed = false;
@@ -1352,9 +1364,10 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
                 using (responseMessage)
                 using (Stream siteContentStream = await responseMessage.Content.ReadAsStreamAsync(token))
                 {
+                    byte[] readBuffer = buffer ??= new byte[2048];
                     while (IsWorking && !token.IsCancellationRequested)
                     {
-                        int readBytes = await siteContentStream.ReadAsync(buffer, 0, buffer.Length, token);
+                        int readBytes = await siteContentStream.ReadAsync(readBuffer, 0, readBuffer.Length, token);
                         if (!IsWorking || token.IsCancellationRequested)
                             break;
 
@@ -1449,7 +1462,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadCore
 
         private void PerformWrite(int writeSize)
         {
-            if (IsWorking && OnDataReceived != null)
+            if (IsWorking && OnDataReceived != null && buffer != null)
             {
                 OnDataReceived(this, new DataReceivedEventArgs(receivedBytes, agoReceivedBytes, writeSize, buffer));
             }

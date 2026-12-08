@@ -43,8 +43,8 @@ namespace HyperDownloadManager.ViewModels.Download
             set { if (this.model != null) { this.model.IsCompleted = value; } _isCompleted = value; }
         }
 
-        private Timer UnitMaxCheck = new Timer();
-        private Timer SpeedTimer = new Timer(1000);
+        private Timer? UnitMaxCheck;
+        private Timer? SpeedTimer;
         private Stopwatch ElapsedStopWatch = new Stopwatch();
 
         private CancellationTokenSource ConditionCancelToken = new CancellationTokenSource();
@@ -154,9 +154,6 @@ namespace HyperDownloadManager.ViewModels.Download
 
             IOCore = new IOCore(downloadView);
             this.model = downloadView;
-            UnitMaxCheck.Elapsed += UnitMax_Elapsed;
-            UnitMaxCheck.Interval = UnitCheckerInterval * 1000;
-            DownloadCore = new HttpDownloadCore(downloadView.ConfigViewModel);
             if (this.model.ConfigViewModel == null)
                 throw new NullReferenceException("ConfigViewModel was null");
 
@@ -479,8 +476,12 @@ namespace HyperDownloadManager.ViewModels.Download
                     return;
                 }
 
+                int configuredParallel = (int)Math.Clamp(
+                    this.model.ConfigViewModel?.Connections ?? 1u,
+                    1u,
+                    ConfigViewModel.MaxConnectionsLimit);
                 int maxParallel = (this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
-                    ? Math.Max(1, this.model.PartitionedConnections)
+                    ? configuredParallel
                     : 1;
 
                 long maxFileSizeBytes = UnitConverter.ConvertToByte(Unit.Gb, this.model.ConfigViewModel?.MaxFileSize ?? 0);
@@ -595,10 +596,6 @@ namespace HyperDownloadManager.ViewModels.Download
                         browserHeaderRecoveryAttempted = true;
                         if (await TryRecoverBrowserHeadersAsync())
                         {
-                            LogManager.Log(
-                                MessageLevel.Info,
-                                LogSection.Download,
-                                $"Resolved browser/Referer headers for '{this.model.DownloadName}'; retrying download.");
                             this.DownloadCore = null;
                             DownloadManager.SetState(this.model, DownloadState.Paused);
                             ScheduleRetryAfterDelay(expectedGen, 100);
@@ -611,7 +608,6 @@ namespace HyperDownloadManager.ViewModels.Download
                     {
                         retryCounter++;
                         this.model.ErrorMessage = errMsg;
-                        LogManager.Log(MessageLevel.Warning, LogSection.Download, $"Download '{this.model.DownloadName}' error (retry {retryCounter}/20): {errMsg}", true);
                         DownloadManager.SetState(this.model, DownloadState.Paused);
                         ScheduleRetryAfterDelay(expectedGen, 500);
                     }
@@ -733,11 +729,12 @@ namespace HyperDownloadManager.ViewModels.Download
             if (IsTailSplittingEnabled && this.model.ResumeSupport && session.TotalFileSize > 0)
             {
                 long minSplitBytes = EffectiveMinTailSplitBytes;
-                int maxTotalSections = Math.Max(64, (int)ConfigViewModel.MaxConnectionsLimit * 4);
+                int maxTotalSections = Math.Min((int)ConfigViewModel.MaxConnectionsLimit, Math.Max(1, session.CurrentParallelLimit * 2));
 
                 lock (this.model.SectionsLock)
                 {
-                    if (this.model.Sections.Count < maxTotalSections)
+                    int incompleteCount = this.model.Sections.Count(s => !s.IsCompleted);
+                    if (incompleteCount < session.CurrentParallelLimit && this.model.Sections.Count < maxTotalSections)
                     {
                         DownloadSection? bestCandidate = null;
                         long bestRemaining = 0;
@@ -878,10 +875,6 @@ namespace HyperDownloadManager.ViewModels.Download
                                 state.RecycleRequested = false;
                                 state.LowSpeedStreak = 0;
                                 state.StartedTick = Environment.TickCount64;
-                                LogManager.Log(
-                                    MessageLevel.Info,
-                                    LogSection.Download,
-                                    $"Recycled slow connection (slot {slotId}, section {section.Index}) for '{this.model.DownloadName}'.");
                                 continue;
                             }
 
@@ -972,6 +965,7 @@ namespace HyperDownloadManager.ViewModels.Download
                 }));
 
                 this.model.ClearSections();
+                this.model.ClearSpeedHistory();
                 this.isWorking = false;
                 this.isCompleted = true;
                 this.model.CurrentPercent = 100f;
@@ -1165,9 +1159,12 @@ namespace HyperDownloadManager.ViewModels.Download
         {
             if (!timersStarted)
             {
+                SpeedTimer = new Timer(1000);
                 SpeedTimer.Elapsed += SpeedTimer_Elapsed;
                 SpeedTimer.Start();
                 ElapsedStopWatch.Start();
+                UnitMaxCheck = new Timer(UnitCheckerInterval * 1000);
+                UnitMaxCheck.Elapsed += UnitMax_Elapsed;
                 UnitMaxCheck.Start();
                 timersStarted = true;
             }
@@ -1177,10 +1174,21 @@ namespace HyperDownloadManager.ViewModels.Download
         {
             if (timersStarted)
             {
-                SpeedTimer.Elapsed -= SpeedTimer_Elapsed;
-                SpeedTimer.Stop();
+                if (SpeedTimer != null)
+                {
+                    SpeedTimer.Elapsed -= SpeedTimer_Elapsed;
+                    SpeedTimer.Stop();
+                    SpeedTimer.Dispose();
+                    SpeedTimer = null;
+                }
                 ElapsedStopWatch.Stop();
-                UnitMaxCheck.Stop();
+                if (UnitMaxCheck != null)
+                {
+                    UnitMaxCheck.Elapsed -= UnitMax_Elapsed;
+                    UnitMaxCheck.Stop();
+                    UnitMaxCheck.Dispose();
+                    UnitMaxCheck = null;
+                }
                 timersStarted = false;
             }
         }
@@ -1205,7 +1213,7 @@ namespace HyperDownloadManager.ViewModels.Download
 
                 if (!string.IsNullOrWhiteSpace(host))
                 {
-                    long measured = NetworkUtility.GetServerPing(host, port);
+                    long measured = NetworkUtility.GetCachedServerPing(host, port);
                     if (measured >= 0 && this.isWorking && !stopRequested)
                         this.model.Ping = measured;
                 }
@@ -1292,7 +1300,11 @@ namespace HyperDownloadManager.ViewModels.Download
                     }
                 }
 
-                this.model.DetailPage?.ChartUpdate();
+                if (GlobalSupervisor.GeneralSettingsViewModel.UseChart)
+                {
+                    this.model.RecordSpeedSample(currentSpeed);
+                    this.model.DetailPage?.ChartUpdate();
+                }
                 this.model.NotifySectionsChanged();
 
                 DownloadSessionContext? session = activeSession;
@@ -1318,7 +1330,12 @@ namespace HyperDownloadManager.ViewModels.Download
                 if (workers.Length == 0)
                     return;
 
-                long speedLimitKb = this.model.ConfigViewModel?.SpeedLimit ?? 0;
+                long downloadLimitKb = this.model.ConfigViewModel?.SpeedLimit ?? 0;
+                var ownerContainer = this.model.Container;
+                long containerLimitKb = (ownerContainer != null && !ownerContainer.IsMain) ? ownerContainer.SpeedLimit : 0;
+                long speedLimitKb = (downloadLimitKb > 0 && containerLimitKb > 0)
+                    ? Math.Min(downloadLimitKb, containerLimitKb)
+                    : Math.Max(downloadLimitKb, containerLimitKb);
                 long userCapBytesPerSec = speedLimitKb > 0 ? UnitConverter.ConvertToByte(Unit.Kb, speedLimitKb) : 0;
 
                 // If the user's configured speed cap is actively throttling throughput, do not treat it as a slow server.

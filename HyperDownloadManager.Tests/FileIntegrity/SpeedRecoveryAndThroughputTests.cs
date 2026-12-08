@@ -296,5 +296,138 @@ namespace HyperDownloadManager.Tests.FileIntegrity
             Assert.True(repartitioned);
             Assert.Single(model.Sections);
         }
+
+        [Fact]
+        public async Task DefaultSettings_AsymmetricThreadCompletion_DoesNotSplitOrIncreaseConnections()
+        {
+            await using var server = new FaultInjectingHttpServer(1024 * 1024 + 257);
+            server.FaultPolicy = (_, rangeHeader) =>
+            {
+                if (!string.IsNullOrEmpty(rangeHeader) && rangeHeader.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string startToken = rangeHeader["bytes=".Length..].Split('-')[0];
+                    if (long.TryParse(startToken, out long startOffset) && startOffset >= 750_000)
+                    {
+                        return (null, null, 35);
+                    }
+                }
+                return (null, null, 0);
+            };
+
+            string dir = env.CreateCaseDirectory(nameof(DefaultSettings_AsymmetricThreadCompletion_DoesNotSplitOrIncreaseConnections));
+            string savePath = Path.Combine(dir, "no_auto_split.bin");
+
+            DownloadViewModel model = DownloadTestEnvironment.CreateModel(
+                server.FileUrl, savePath, server.Payload.Length, resumable: true, connections: 4);
+
+            int maxObservedSections = 0;
+            model.SectionsChanged += (_, _) =>
+            {
+                int count = model.GetSectionsSnapshot().Count;
+                if (count > maxObservedSections)
+                    maxObservedSections = count;
+            };
+
+            await model.Supervisor!.StartAsync(ignoreCondition: true);
+            DownloadState finalState = await DownloadTestEnvironment.WaitUntilTerminalAsync(model, TimeSpan.FromSeconds(25));
+
+            Assert.Equal(DownloadState.Completed, finalState);
+            Assert.Equal(0, model.Supervisor.TailSplitCount);
+            Assert.Equal(0, model.Supervisor.AdaptiveScaleUpCount);
+            Assert.Equal(4u, model.ConfigViewModel!.Connections);
+            Assert.True(maxObservedSections <= 4, $"Expected max sections <= 4, saw {maxObservedSections}");
+            Assert.Equal(server.ExpectedSha256, FaultInjectingHttpServer.ComputeFileSha256(savePath));
+        }
+
+        [Fact]
+        public async Task TailSplittingEnabled_CapsTotalSectionsAndPreservesConfiguredConnections()
+        {
+            await using var server = new FaultInjectingHttpServer(2 * 1024 * 1024 + 99);
+            server.FaultPolicy = (_, rangeHeader) =>
+            {
+                if (!string.IsNullOrEmpty(rangeHeader) && rangeHeader.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string startToken = rangeHeader["bytes=".Length..].Split('-')[0];
+                    if (long.TryParse(startToken, out long startOffset) && startOffset >= 1_500_000)
+                    {
+                        return (null, null, 30);
+                    }
+                }
+                return (null, null, 0);
+            };
+
+            string dir = env.CreateCaseDirectory(nameof(TailSplittingEnabled_CapsTotalSectionsAndPreservesConfiguredConnections));
+            string savePath = Path.Combine(dir, "capped_tail_split.bin");
+
+            DownloadViewModel model = DownloadTestEnvironment.CreateModel(
+                server.FileUrl, savePath, server.Payload.Length, resumable: true, connections: 4);
+            model.Supervisor!.EnableTailSplittingOverride = true;
+            model.Supervisor.MinTailSplitBytesOverride = 65536;
+
+            int maxObservedSections = 0;
+            model.SectionsChanged += (_, _) =>
+            {
+                int count = model.GetSectionsSnapshot().Count;
+                if (count > maxObservedSections)
+                    maxObservedSections = count;
+            };
+
+            await model.Supervisor.StartAsync(ignoreCondition: true);
+            DownloadState finalState = await DownloadTestEnvironment.WaitUntilTerminalAsync(model, TimeSpan.FromSeconds(25));
+
+            Assert.Equal(DownloadState.Completed, finalState);
+            Assert.Equal(4u, model.ConfigViewModel!.Connections);
+            Assert.True(maxObservedSections <= 8, $"Expected max sections <= 8, saw {maxObservedSections}");
+            Assert.Equal(server.ExpectedSha256, FaultInjectingHttpServer.ComputeFileSha256(savePath));
+        }
+
+        [Fact]
+        public async Task OversplitLegacySectionsOverMaxConnections_RecoversWithoutIncreasingConnectionsAndMatchesSha256()
+        {
+            await using var server = new FaultInjectingHttpServer(512 * 1024 + 50);
+            string dir = env.CreateCaseDirectory(nameof(OversplitLegacySectionsOverMaxConnections_RecoversWithoutIncreasingConnectionsAndMatchesSha256));
+            string savePath = Path.Combine(dir, "oversplit_recovery.bin");
+
+            DownloadViewModel model = DownloadTestEnvironment.CreateModel(
+                server.FileUrl, savePath, server.Payload.Length, resumable: true, connections: 4);
+            var io = model.Supervisor!.IOCore;
+
+            // Simulate 50 pre-existing sections (exceeding MaxConnections = 30) with alternating completed & empty slices.
+            var legacySections = new System.Collections.Generic.List<DownloadSection>();
+            long chunk = server.Payload.Length / 50;
+            long cursor = 0;
+            Directory.CreateDirectory(model.GetTempFolderPath()!);
+            for (int i = 0; i < 50; i++)
+            {
+                long end = (i == 49) ? server.Payload.Length - 1 : (cursor + chunk - 1);
+                string partPath = io.GetPartFilePath(i);
+                var sec = new DownloadSection
+                {
+                    Index = i,
+                    StartOffset = cursor,
+                    EndOffset = end,
+                    PartFilePath = partPath
+                };
+                if (i % 2 == 0)
+                {
+                    byte[] slice = server.Payload.AsSpan((int)sec.StartOffset, (int)sec.TotalBytes).ToArray();
+                    File.WriteAllBytes(partPath, slice);
+                    sec.DownloadedBytes = sec.TotalBytes;
+                }
+                legacySections.Add(sec);
+                cursor = end + 1;
+            }
+            model.ReplaceSections(legacySections, partitionedConnections: 4);
+
+            io.PrepareOrRepartitionSections(4, out _);
+            Assert.Equal(4u, model.ConfigViewModel!.Connections);
+
+            await model.Supervisor.StartAsync(ignoreCondition: true);
+            DownloadState finalState = await DownloadTestEnvironment.WaitUntilTerminalAsync(model, TimeSpan.FromSeconds(20));
+
+            Assert.Equal(DownloadState.Completed, finalState);
+            Assert.Equal(4u, model.ConfigViewModel.Connections);
+            Assert.Equal(server.ExpectedSha256, FaultInjectingHttpServer.ComputeFileSha256(savePath));
+        }
     }
 }

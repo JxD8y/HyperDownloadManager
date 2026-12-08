@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -14,7 +14,11 @@ namespace HyperDownloadManager.Converters
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
             string text = value as string ?? "";
-            return string.IsNullOrEmpty(text) ? Visibility.Visible : Visibility.Collapsed;
+            bool isEmpty = string.IsNullOrEmpty(text);
+            if (parameter is string param && string.Equals(param, "Invert", StringComparison.OrdinalIgnoreCase))
+                return isEmpty ? Visibility.Collapsed : Visibility.Visible;
+
+            return isEmpty ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

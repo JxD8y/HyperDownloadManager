@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -148,6 +149,28 @@ namespace HyperDownloadManager.Utils
             }
             return false;
         }
+        private static readonly ConcurrentDictionary<string, (long PingMs, long TimestampMs)> PingCache =
+            new ConcurrentDictionary<string, (long PingMs, long TimestampMs)>(StringComparer.OrdinalIgnoreCase);
+
+        public static long GetCachedServerPing(string server, int port = 443, int cacheTtlMs = 5000)
+        {
+            if (string.IsNullOrWhiteSpace(server))
+                return -1;
+
+            string key = $"{server}:{port}";
+            long now = Environment.TickCount64;
+            if (PingCache.TryGetValue(key, out var cached) && (now - cached.TimestampMs) < cacheTtlMs)
+            {
+                return cached.PingMs;
+            }
+
+            long measured = GetServerPing(server, port);
+            if (PingCache.Count > 256)
+                PingCache.Clear();
+            PingCache[key] = (measured, Environment.TickCount64);
+            return measured;
+        }
+
         public static long GetServerPing(string server, int port = 443)
         {
             if (string.IsNullOrWhiteSpace(server))

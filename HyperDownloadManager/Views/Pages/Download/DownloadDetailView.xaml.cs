@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using HyperDownloadManager.Dialogs;
 using HyperDownloadManager.Dialogs.MessageBoxDialog;
 using HyperDownloadManager.Utils;
@@ -55,15 +56,18 @@ namespace HyperDownloadManager.Views.Pages.Download
         public int Id { get; private set; }
         public bool IsSeparateWindowOpen;
 
-        private DownloadViewModel model = new DownloadViewModel();
+        private readonly DownloadViewModel model;
         private TimeSpan sTime;
         private readonly List<(double TimeSeconds, long RawSpeed)> recentSamples = new List<(double, long)>(MaxBufferedSamples);
         private readonly ObservableCollection<SectionThreadRow> threadRows = new ObservableCollection<SectionThreadRow>();
-        private PlotModel Plot = new PlotModel();
+        private PlotModel? Plot;
         private TimeSpanAxis? xAxis;
         private LinearAxis? yAxis;
         private bool isThreadsViewActive = false;
         private int sectionRefreshQueued = 0;
+        private volatile bool isCleanedUp = false;
+        private volatile bool isPageLoaded = false;
+        private readonly Dispatcher uiDispatcher;
 
         private int chartWindowSeconds = DefaultChartWindowSeconds;
         private bool suppressWindowSelectorChanged = false;
@@ -89,6 +93,7 @@ namespace HyperDownloadManager.Views.Pages.Download
         public DownloadDetailView(DownloadViewModel viewModel)
         {
             InitializeComponent();
+            this.uiDispatcher = this.Dispatcher;
             this.model = viewModel;
             this.Id = viewModel.Id;
             this.DataContext = model;
@@ -102,7 +107,6 @@ namespace HyperDownloadManager.Views.Pages.Download
             speedChart.ActualController.UnbindMouseDown(OxyMouseButton.Left);
 
             UpdateChartVisibility();
-            RefreshSectionsUi();
 
             this.Loaded += DownloadDetailView_Loaded;
             this.Unloaded += DownloadDetailView_Unloaded;
@@ -110,6 +114,10 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void DownloadDetailView_Loaded(object sender, RoutedEventArgs e)
         {
+            if (isCleanedUp)
+                return;
+
+            isPageLoaded = true;
             ThemeSettingsViewModel.OnThemeChanged -= OnThemeChanged;
             ThemeSettingsViewModel.OnThemeChanged += OnThemeChanged;
             SettingSupervisor.OnSettingsChanged -= OnGeneralSettingsChanged;
@@ -118,6 +126,22 @@ namespace HyperDownloadManager.Views.Pages.Download
             model.SectionsChanged += Model_SectionsChanged;
             model.PropertyChanged -= Model_PropertyChanged;
             model.PropertyChanged += Model_PropertyChanged;
+
+            if (Plot == null)
+            {
+                Plot = CreatePlotModel();
+                speedChart.DataContext = Plot;
+            }
+
+            if (GlobalSupervisor.GeneralSettingsViewModel.UseChart && recentSamples.Count == 0)
+            {
+                List<(double TimeSeconds, long RawSpeed)> history = model.GetSpeedHistorySnapshot(out double latestSec);
+                if (history.Count > 0)
+                {
+                    recentSamples.AddRange(history);
+                    sTime = TimeSpan.FromSeconds(latestSec);
+                }
+            }
 
             chartWindowSeconds = GetConfiguredChartWindowSeconds();
             SyncChartWindowSelector();
@@ -130,11 +154,50 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void DownloadDetailView_Unloaded(object sender, RoutedEventArgs e)
         {
+            isPageLoaded = false;
             StopChartAnimationLoop();
             ThemeSettingsViewModel.OnThemeChanged -= OnThemeChanged;
             SettingSupervisor.OnSettingsChanged -= OnGeneralSettingsChanged;
             model.SectionsChanged -= Model_SectionsChanged;
             model.PropertyChanged -= Model_PropertyChanged;
+
+            if (!model.IsSeparateWindowOpen &&
+                GlobalSupervisor.MainWindow != null &&
+                GlobalSupervisor.MainWindow.mainFrame.Content != this)
+            {
+                model.ReleaseDetailPage();
+            }
+        }
+
+        public void Cleanup()
+        {
+            if (isCleanedUp)
+                return;
+            isCleanedUp = true;
+            isPageLoaded = false;
+
+            StopChartAnimationLoop();
+            ThemeSettingsViewModel.OnThemeChanged -= OnThemeChanged;
+            SettingSupervisor.OnSettingsChanged -= OnGeneralSettingsChanged;
+            model.SectionsChanged -= Model_SectionsChanged;
+            model.PropertyChanged -= Model_PropertyChanged;
+
+            threadRows.Clear();
+            recentSamples.Clear();
+            MultiProgressBar.Reset();
+            ThreadDotsControl.Reset();
+
+            speedChart.DataContext = null;
+            speedChart.Model = null;
+            if (Plot != null)
+            {
+                Plot.Series.Clear();
+                Plot.Axes.Clear();
+                Plot = null;
+            }
+            xAxis = null;
+            yAxis = null;
+            this.DataContext = null;
         }
 
         private void OnGeneralSettingsChanged(object? sender, EventArgs? e)
@@ -170,10 +233,19 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void QueueSectionsUiRefresh()
         {
+            if (isCleanedUp || !isPageLoaded)
+                return;
+
             if (Interlocked.CompareExchange(ref sectionRefreshQueued, 1, 0) != 0)
                 return;
 
-            Dispatcher.BeginInvoke(() =>
+            if (uiDispatcher.HasShutdownStarted || uiDispatcher.HasShutdownFinished)
+            {
+                Interlocked.Exchange(ref sectionRefreshQueued, 0);
+                return;
+            }
+
+            uiDispatcher.BeginInvoke(() =>
             {
                 Interlocked.Exchange(ref sectionRefreshQueued, 0);
                 RefreshSectionsUi();
@@ -182,6 +254,9 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void RefreshSectionsUi()
         {
+            if (isCleanedUp || !isPageLoaded)
+                return;
+
             List<DownloadSection> sections = model.GetSectionsSnapshot();
             MultiProgressBar.UpdateProgress(
                 sections,
@@ -226,7 +301,11 @@ namespace HyperDownloadManager.Views.Pages.Download
             }
 
             if (!isThreadsViewActive)
+            {
+                if (threadRows.Count > 0)
+                    threadRows.Clear();
                 return;
+            }
 
             if (sections.Count == 0)
             {
@@ -326,6 +405,7 @@ namespace HyperDownloadManager.Views.Pages.Download
             }
             else
             {
+                threadRows.Clear();
                 SnapChartToLatest();
             }
         }
@@ -484,6 +564,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                 GlobalSupervisor.MainWindow.mainFrame.Content = GlobalSupervisor.DownloadPage;
                 GlobalSupervisor.DownloadPage?.FocusDownloadList();
             }
+            model.ReleaseDetailPage();
         }
 
         private static int GetConfiguredChartWindowSeconds()
@@ -544,15 +625,17 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         public void ChartUpdate()
         {
-            if (!GlobalSupervisor.GeneralSettingsViewModel.UseChart)
+            if (isCleanedUp || !isPageLoaded || !GlobalSupervisor.GeneralSettingsViewModel.UseChart)
                 return;
 
-            var dispatcher = speedChart.Dispatcher;
-            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            if (uiDispatcher.HasShutdownStarted || uiDispatcher.HasShutdownFinished)
                 return;
 
-            dispatcher.BeginInvoke(() =>
+            uiDispatcher.BeginInvoke(() =>
             {
+                if (isCleanedUp || !isPageLoaded || Plot == null)
+                    return;
+
                 if (recentSamples.Count == 0)
                 {
                     recentSamples.Add((0.0, 0L));
@@ -608,7 +691,7 @@ namespace HyperDownloadManager.Views.Pages.Download
                 activeDivisor = targetDivisor;
                 activeUnitLabel = targetUnitLabel;
 
-                if (!IsLoaded || isThreadsViewActive)
+                if (!isPageLoaded || isThreadsViewActive)
                 {
                     currentAnimTime = animToTime;
                     currentAnimSpeedRaw = animToSpeedRaw;
@@ -625,7 +708,7 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void SnapChartToLatest()
         {
-            if (xAxis == null || yAxis == null)
+            if (Plot == null || xAxis == null || yAxis == null)
                 return;
 
             StopChartAnimationLoop();
@@ -696,7 +779,7 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void OnChartAnimationFrame(object? sender, EventArgs e)
         {
-            if (!GlobalSupervisor.GeneralSettingsViewModel.UseChart || !IsLoaded || isThreadsViewActive)
+            if (isCleanedUp || !GlobalSupervisor.GeneralSettingsViewModel.UseChart || !isPageLoaded || !IsVisible || isThreadsViewActive)
             {
                 StopChartAnimationLoop();
                 return;
@@ -739,7 +822,7 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private void RenderChartFrame(double headTime, double headSpeedRaw, double yMax, double divisor, string unitLabel)
         {
-            if (Plot.Series.Count == 0 || Plot.Series[0] is not AreaSeries speedPoints || xAxis == null || yAxis == null)
+            if (Plot == null || Plot.Series.Count == 0 || Plot.Series[0] is not AreaSeries speedPoints || xAxis == null || yAxis == null)
                 return;
 
             double windowEnd = Math.Max(chartWindowSeconds, headTime);
@@ -865,17 +948,14 @@ namespace HyperDownloadManager.Views.Pages.Download
 
         private async void DownloadSettings_Click(object sender, RoutedEventArgs e)
         {
-            if (this.model.DownloadSettingsPage != null)
+            if (this.model.IsSeparateWindowOpen)
             {
-                if (this.model.IsSeparateWindowOpen)
-                {
-                    await DialogManager.ShowMessageBox("Cannot show settings while main app is not present", MessageLevel.Info, ButtonOrder.OK, true);
-                }
-                else
-                {
-                    this.model.DownloadSettingsPage = new DownloadSettingsView(this.model);
-                    DialogManager.ShowDialog("Download Settings", this.model.DownloadSettingsPage, DialogMode.InApp);
-                }
+                await DialogManager.ShowMessageBox("Cannot show settings while main app is not present", MessageLevel.Info, ButtonOrder.OK, true);
+            }
+            else
+            {
+                var settingsPage = new DownloadSettingsView(this.model);
+                DialogManager.ShowDialog("Download Settings", settingsPage, DialogMode.InApp);
             }
         }
 

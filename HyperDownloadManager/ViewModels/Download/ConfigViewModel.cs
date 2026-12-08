@@ -87,8 +87,8 @@ namespace HyperDownloadManager.ViewModels.Download
                 bool connectionChanged = false;
                 if (this.UseGlobalConnections && this.model.ResumeSupport && this.model.FileSize.OriginData > 0)
                 {
-                    uint targetConn = Math.Clamp(netSettings.MaxConnectionsPreServer, GetMinimumAllowedConnections(), MaxConnectionsLimit);
-                    if (targetConn > this.Connections)
+                    uint targetConn = Math.Clamp(netSettings.MaxConnectionsPreServer, MinConnectionsLimit, MaxConnectionsLimit);
+                    if (targetConn != this.Connections)
                     {
                         this.Connections = targetConn;
                         connectionChanged = true;
@@ -138,10 +138,7 @@ namespace HyperDownloadManager.ViewModels.Download
             get { return connections; }
             set
             {
-                uint minAllowed = (this.model != null && this.model.ResumeSupport && (this.model.PartitionedConnections > 0 || this.model.Sections.Count > 0))
-                    ? GetMinimumAllowedConnections()
-                    : MinConnectionsLimit;
-                connections = Math.Clamp(value, minAllowed, MaxConnectionsLimit);
+                connections = Math.Clamp(value, MinConnectionsLimit, MaxConnectionsLimit);
                 OnPropertyChanged();
             }
         }

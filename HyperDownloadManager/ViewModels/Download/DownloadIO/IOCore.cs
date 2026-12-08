@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -254,19 +255,15 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 
             long fileSize = model.FileSize.OriginData;
             List<DownloadSection> currentSections = model.GetSectionsSnapshot();
-            bool hasProgress = currentSections.Any(s => s.DownloadedBytes > 0);
-            int minAllowedConnections = hasProgress
-                ? Math.Max(1, currentSections.Count(s => !s.IsCompleted))
-                : 1;
 
-            int clampedRequested = Math.Clamp(targetConnections, minAllowedConnections, SectionPartitioner.MaxConnections);
+            int clampedRequested = Math.Clamp(targetConnections, 1, SectionPartitioner.MaxConnections);
             int effectiveConnections = (model.ResumeSupport && fileSize > 0)
                 ? (int)Math.Clamp(clampedRequested, 1, Math.Min(SectionPartitioner.MaxConnections, fileSize))
                 : 1;
 
-            if (model.ResumeSupport && fileSize > 0 && model.ConfigViewModel != null && model.ConfigViewModel.Connections != (uint)effectiveConnections)
+            if (!model.ResumeSupport && model.ConfigViewModel != null && model.ConfigViewModel.Connections != 1)
             {
-                model.ConfigViewModel.Connections = (uint)effectiveConnections;
+                model.ConfigViewModel.Connections = 1;
             }
 
             if (!model.ResumeSupport)
@@ -315,6 +312,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 migrated ||
                 model.PartitionedConnections != effectiveConnections ||
                 (currentSections.Count == 1 && !currentSections[0].IsCompleted && effectiveConnections > 1) ||
+                currentSections.Count > SectionPartitioner.MaxConnections ||
                 !SectionPartitioner.CoversRangeCompletely(currentSections, fileSize);
 
             if (needsRepartition)
@@ -345,70 +343,76 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 // Phase 1: Stage merged or relocated slices into .hdmRepartStage files via verified copy.
                 // Original part files are NOT modified or deleted until all staged files succeed.
                 const int copyBufferSize = 1048576;
-                byte[] copyBuffer = new byte[copyBufferSize];
-
-                foreach (var kvp in plan.MergeSourcesBySectionIndex)
+                byte[] copyBuffer = ArrayPool<byte>.Shared.Rent(copyBufferSize);
+                try
                 {
-                    if (!sectionByIndex.TryGetValue(kvp.Key, out DownloadSection? targetSection))
-                        continue;
-
-                    List<SectionSourceSlice> slices = kvp.Value;
-                    if (slices.Count == 0)
-                        continue;
-
-                    string finalPath = targetSection.PartFilePath;
-
-                    if (slices.Count == 1 &&
-                        slices[0].SourceOffset == 0 &&
-                        string.Equals(slices[0].SourcePath, finalPath, StringComparison.OrdinalIgnoreCase))
+                    foreach (var kvp in plan.MergeSourcesBySectionIndex)
                     {
-                        if (!File.Exists(finalPath) || new FileInfo(finalPath).Length < slices[0].ByteCount)
-                            throw new IOException($"Source part file '{finalPath}' is missing or shorter than expected ({slices[0].ByteCount} bytes).");
+                        if (!sectionByIndex.TryGetValue(kvp.Key, out DownloadSection? targetSection))
+                            continue;
 
-                        keptInPlace[finalPath] = slices[0].ByteCount;
-                        continue;
-                    }
+                        List<SectionSourceSlice> slices = kvp.Value;
+                        if (slices.Count == 0)
+                            continue;
 
-                    string stagePath = finalPath + ".hdmRepartStage";
-                    if (File.Exists(stagePath))
-                        File.Delete(stagePath);
+                        string finalPath = targetSection.PartFilePath;
 
-                    stagedToFinal.Add((stagePath, finalPath));
-
-                    using (var dst = new FileStream(stagePath, FileMode.Create, FileAccess.Write, FileShare.None, copyBufferSize))
-                    {
-                        foreach (SectionSourceSlice slice in slices)
+                        if (slices.Count == 1 &&
+                            slices[0].SourceOffset == 0 &&
+                            string.Equals(slices[0].SourcePath, finalPath, StringComparison.OrdinalIgnoreCase))
                         {
-                            if (slice.ByteCount <= 0)
-                                continue;
+                            if (!File.Exists(finalPath) || new FileInfo(finalPath).Length < slices[0].ByteCount)
+                                throw new IOException($"Source part file '{finalPath}' is missing or shorter than expected ({slices[0].ByteCount} bytes).");
 
-                            if (string.IsNullOrWhiteSpace(slice.SourcePath) || !File.Exists(slice.SourcePath))
-                                throw new FileNotFoundException($"Missing source part file during repartition: {slice.SourcePath}");
-
-                            long remaining = slice.ByteCount;
-                            using (var src = new FileStream(slice.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, copyBufferSize))
-                            {
-                                if (slice.SourceOffset > 0)
-                                {
-                                    if (src.Length < slice.SourceOffset + slice.ByteCount)
-                                        throw new IOException($"Source part file '{slice.SourcePath}' is shorter than required range.");
-                                    src.Seek(slice.SourceOffset, SeekOrigin.Begin);
-                                }
-
-                                while (remaining > 0)
-                                {
-                                    int toRead = (int)Math.Min(copyBuffer.Length, remaining);
-                                    int read = src.Read(copyBuffer, 0, toRead);
-                                    if (read == 0)
-                                        throw new EndOfStreamException($"Unexpected EOF copying '{slice.SourcePath}' ({remaining} bytes remaining).");
-                                    dst.Write(copyBuffer, 0, read);
-                                    remaining -= read;
-                                }
-                            }
+                            keptInPlace[finalPath] = slices[0].ByteCount;
+                            continue;
                         }
 
-                        dst.Flush();
+                        string stagePath = finalPath + ".hdmRepartStage";
+                        if (File.Exists(stagePath))
+                            File.Delete(stagePath);
+
+                        stagedToFinal.Add((stagePath, finalPath));
+
+                        using (var dst = new FileStream(stagePath, FileMode.Create, FileAccess.Write, FileShare.None, copyBufferSize))
+                        {
+                            foreach (SectionSourceSlice slice in slices)
+                            {
+                                if (slice.ByteCount <= 0)
+                                    continue;
+
+                                if (string.IsNullOrWhiteSpace(slice.SourcePath) || !File.Exists(slice.SourcePath))
+                                    throw new FileNotFoundException($"Missing source part file during repartition: {slice.SourcePath}");
+
+                                long remaining = slice.ByteCount;
+                                using (var src = new FileStream(slice.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, copyBufferSize))
+                                {
+                                    if (slice.SourceOffset > 0)
+                                    {
+                                        if (src.Length < slice.SourceOffset + slice.ByteCount)
+                                            throw new IOException($"Source part file '{slice.SourcePath}' is shorter than required range.");
+                                        src.Seek(slice.SourceOffset, SeekOrigin.Begin);
+                                    }
+
+                                    while (remaining > 0)
+                                    {
+                                        int toRead = (int)Math.Min(copyBufferSize, remaining);
+                                        int read = src.Read(copyBuffer, 0, toRead);
+                                        if (read == 0)
+                                            throw new EndOfStreamException($"Unexpected EOF copying '{slice.SourcePath}' ({remaining} bytes remaining).");
+                                        dst.Write(copyBuffer, 0, read);
+                                        remaining -= read;
+                                    }
+                                }
+                            }
+
+                            dst.Flush();
+                        }
                     }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(copyBuffer);
                 }
 
                 // Phase 2: All stage files are complete and verified. Trim kept-in-place files, remove unused parts, and promote stage files.
@@ -472,6 +476,15 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 ? UnitConverter.ConvertToByte(Unit.Kb, speedLimitKb)
                 : 0;
             sharedRateLimiter.UpdateRate(speedLimitBytesPerSec);
+
+            var container = model.Container;
+            var containerLimiter = (container != null && !container.IsMain && container.SpeedLimit > 0)
+                ? container.ContainerRateLimiter
+                : null;
+            foreach (var entry in sectionStreams.Values)
+            {
+                entry.Stream.SetSecondaryRateLimiter(containerLimiter);
+            }
         }
 
         public ThrottledStream OpenSectionStream(DownloadSection section, int activeWorkerCount)
@@ -491,6 +504,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                         section.DownloadedBytes = existing.Stream.Length;
 
                     existing.Stream.Position = section.DownloadedBytes;
+                    var container = model.Container;
+                    existing.Stream.SetSecondaryRateLimiter(
+                        (container != null && !container.IsMain && container.SpeedLimit > 0)
+                            ? container.ContainerRateLimiter
+                            : null);
                     return existing.Stream;
                 }
 
@@ -513,6 +531,11 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                 section.DownloadedBytes = stream.Length;
 
             stream.Position = section.DownloadedBytes;
+            var ownerContainer = model.Container;
+            stream.SetSecondaryRateLimiter(
+                (ownerContainer != null && !ownerContainer.IsMain && ownerContainer.SpeedLimit > 0)
+                    ? ownerContainer.ContainerRateLimiter
+                    : null);
             sectionStreams[section.Index] = (streamId, stream);
             IoState = IoState.FileOk;
             return stream;
@@ -577,6 +600,12 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     $"Merged size mismatch: expected {expectedTotal} bytes, got {verifiedSize} bytes.");
             }
 
+            if (expectedTotal > 0 && !SectionPartitioner.CoversRangeCompletely(orderedSections, expectedTotal))
+            {
+                throw new InvalidDataException(
+                    $"Download sections do not cover the expected range [0 .. {expectedTotal - 1}] contiguously.");
+            }
+
             long totalMergeBytes = expectedTotal > 0 ? expectedTotal : verifiedSize;
             long mergedBytes = 0;
             long lastProgressTick = Environment.TickCount64;
@@ -589,58 +618,64 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             try
             {
                 const int mergeBufferSize = 1048576; // 1 MB
-                byte[] mergeBuffer = new byte[mergeBufferSize];
-
-                using (var destStream = new FileStream(
-                    stagingPath,
-                    FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None,
-                    mergeBufferSize,
-                    useAsync: true))
+                byte[] mergeBuffer = ArrayPool<byte>.Shared.Rent(mergeBufferSize);
+                try
                 {
-                    foreach (DownloadSection section in orderedSections)
+                    using (var destStream = new FileStream(
+                        stagingPath,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        mergeBufferSize,
+                        useAsync: true))
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        long remainingToCopy = section.EndOffset >= section.StartOffset
-                            ? section.TotalBytes
-                            : long.MaxValue;
-
-                        using var srcStream = new FileStream(
-                            section.PartFilePath,
-                            FileMode.Open,
-                            FileAccess.Read,
-                            FileShare.Read,
-                            mergeBufferSize,
-                            useAsync: true);
-
-                        while (remainingToCopy > 0)
+                        foreach (DownloadSection section in orderedSections)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            int toRead = (int)Math.Min(mergeBuffer.Length, remainingToCopy);
-                            int read = await srcStream.ReadAsync(mergeBuffer, 0, toRead, cancellationToken);
-                            if (read == 0)
-                                break;
+                            long remainingToCopy = section.EndOffset >= section.StartOffset
+                                ? section.TotalBytes
+                                : long.MaxValue;
 
-                            await destStream.WriteAsync(mergeBuffer, 0, read, cancellationToken);
-                            if (remainingToCopy != long.MaxValue)
-                                remainingToCopy -= read;
+                            using var srcStream = new FileStream(
+                                section.PartFilePath,
+                                FileMode.Open,
+                                FileAccess.Read,
+                                FileShare.Read,
+                                mergeBufferSize,
+                                useAsync: true);
 
-                            mergedBytes += read;
-                            if (totalMergeBytes > 0 && onMergeProgress != null)
+                            while (remainingToCopy > 0)
                             {
-                                long now = Environment.TickCount64;
-                                if (now - lastProgressTick >= 40 || mergedBytes >= totalMergeBytes)
+                                cancellationToken.ThrowIfCancellationRequested();
+                                int toRead = (int)Math.Min(mergeBufferSize, remainingToCopy);
+                                int read = await srcStream.ReadAsync(mergeBuffer.AsMemory(0, toRead), cancellationToken);
+                                if (read == 0)
+                                    break;
+
+                                await destStream.WriteAsync(mergeBuffer.AsMemory(0, read), cancellationToken);
+                                if (remainingToCopy != long.MaxValue)
+                                    remainingToCopy -= read;
+
+                                mergedBytes += read;
+                                if (totalMergeBytes > 0 && onMergeProgress != null)
                                 {
-                                    lastProgressTick = now;
-                                    float pct = Math.Min(100f, (float)(mergedBytes * 100.0 / totalMergeBytes));
-                                    onMergeProgress(pct);
+                                    long now = Environment.TickCount64;
+                                    if (now - lastProgressTick >= 40 || mergedBytes >= totalMergeBytes)
+                                    {
+                                        lastProgressTick = now;
+                                        float pct = Math.Min(100f, (float)(mergedBytes * 100.0 / totalMergeBytes));
+                                        onMergeProgress(pct);
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    await destStream.FlushAsync(cancellationToken);
+                        await destStream.FlushAsync(cancellationToken);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(mergeBuffer);
                 }
 
                 onMergeProgress?.Invoke(100f);
@@ -670,6 +705,10 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     model.FileSize = new UnitValue(finalLen);
                     model.DownloadedSize = new UnitValue(finalLen);
                     model.CurrentPercent = 100f;
+                }
+                else
+                {
+                    model.DownloadedSize = new UnitValue(stagedLength);
                 }
             }
             catch

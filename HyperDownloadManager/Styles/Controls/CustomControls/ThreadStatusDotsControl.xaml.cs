@@ -45,6 +45,16 @@ namespace HyperDownloadManager.Styles.Controls.CustomControls
             }
         }
 
+        public void Reset()
+        {
+            foreach (DotVisual dot in dotVisuals)
+            {
+                dot.Shape.BeginAnimation(OpacityProperty, null);
+            }
+            dotVisuals.Clear();
+            DotsPanel.Children.Clear();
+        }
+
         public void UpdateThreads(
             IReadOnlyList<DownloadSection> sections,
             int configuredConnections,

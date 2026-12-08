@@ -22,14 +22,11 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
         {
             InitializeComponent();
             this.name.Text = ContainerManager.DefaultContainerName;
-            foreach (DownloadViewModel dvm in DownloadManager.DownloadViewModels)
-            {
-                downloadGrid.Items.Add(dvm);
-            }
+            downloadGrid.ItemsSource = DownloadManager.DownloadViewModels;
             path.Text = SettingSupervisor.GeneralSettings.DefaultDownloadFolder ?? IOUtility.GetSystemDownloadFolder() ?? "";
 
             downloadButtonContent.Content = $"Add Download: (0)";
-            this.maxDownload.Text = DownloadManager.DownloadViewModels.Count.ToString();
+            this.maxDownload.Text = Math.Max(ContainerManager.ContainerMaxCapacity, DownloadManager.DownloadViewModels.Count).ToString();
         }
         #region ALertEvents
         private async void ShowNotifyMessage(string message, bool warn = false, int duration = 1000)
@@ -76,9 +73,24 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 ShowNotifyMessage("Name is not valid", true, 1500);
                 return;
             }
-            if (Convert.ToInt32(maxDownload.Text) < selectedDownloads.Count)
+            if (!int.TryParse(maxDownload.Text, out int maxCap) || maxCap < 1)
+            {
+                ShowNotifyMessage("Max download count must be at least 1.", true, 1500);
+                return;
+            }
+            if (maxCap < selectedDownloads.Count)
             {
                 ShowNotifyMessage("you selected more download than the Container Capacity.", true, 1500);
+                return;
+            }
+            if (!int.TryParse(maxFileSize.Text, out int maxOccupied))
+            {
+                ShowNotifyMessage("Invalid max total size.", true, 1500);
+                return;
+            }
+            if (!long.TryParse(maxSpeed.Text, out long speedLimit) || speedLimit < 0)
+            {
+                ShowNotifyMessage("Max speed must be 0 or greater.", true, 1500);
                 return;
             }
             if (!ContainerViewModel.ValidateDescription(Description.Text))
@@ -91,58 +103,62 @@ namespace HyperDownloadManager.Dialogs.DownloadDialog
                 ShowNotifyMessage("Path is empty or does not exist.", true);
                 return;
             }
-            model.MaxOccupied = Convert.ToInt32(maxFileSize.Text);
 
             if (StartConditionCombo.SelectedIndex == 1)
             {
-                if (TimerDownload.Value == TimeSpan.Zero)
+                if (TimerDownload.Value == null || TimerDownload.Value <= TimeSpan.Zero)
                 {
-                    ShowNotifyMessage("cannot schedule for this time\ntry to reschedule the container in it's setting", true);
+                    ShowNotifyMessage("Timer delay must be greater than 00:00:00", true);
                     return;
                 }
             }
             else if (StartConditionCombo.SelectedIndex == 2)
             {
-                if (model.CreationTime >= DatePicker.Value)
+                if (DatePicker.Value == null || DatePicker.Value <= DateTime.Now)
                 {
-                    ShowNotifyMessage("cannot schedule for this time\ntry to reschedule the container in it's setting", true);
+                    ShowNotifyMessage("Scheduled date/time must be in the future", true);
                     return;
                 }
             }
 
-            model = ContainerManager.CreateContainer(name.Text, Convert.ToInt32(maxDownload.Text), path.Text);
-            model.AddRangeNodes(selectedDownloads);
-
-            if (StartConditionCombo.SelectedIndex == 1)
+            using (HyperDownloadManager.Repository.LitedbSync.BeginBatch())
             {
-                model.StartConditionInfo.StartMode = ContainerStartMode.RelativeTime;
-                model.StartConditionInfo.StartAt = TimerDownload.Value ?? DateTime.Now.TimeOfDay;
-            }
-            else if (StartConditionCombo.SelectedIndex == 2)
-            {
-                model.StartConditionInfo.StartMode = ContainerStartMode.AbsoluteTime;
-                model.StartConditionInfo.StartIn = DatePicker.Value ?? DateTime.Now;
+                model = ContainerManager.CreateContainer(name.Text, maxCap, path.Text);
+                model.Description = Description.Text;
+                model.MaxOccupied = maxOccupied;
+                model.SpeedLimit = speedLimit;
+                model.AddRangeNodes(selectedDownloads);
 
-            }
-            else
-            {
-                model.StartConditionInfo.StartMode = ContainerStartMode.Instant;
-            }
-            
-            ContainerManager.UpdateContainer(model);
+                if (StartConditionCombo.SelectedIndex == 1)
+                {
+                    model.StartConditionInfo.StartMode = ContainerStartMode.RelativeTime;
+                    model.StartConditionInfo.StartAt = TimerDownload.Value ?? TimeSpan.FromMinutes(1);
+                    model.ArmSchedule();
+                }
+                else if (StartConditionCombo.SelectedIndex == 2)
+                {
+                    model.StartConditionInfo.StartMode = ContainerStartMode.AbsoluteTime;
+                    model.StartConditionInfo.StartIn = DatePicker.Value ?? DateTime.Now.AddMinutes(1);
+                    model.ArmSchedule();
+                }
+                else
+                {
+                    model.StartConditionInfo.StartMode = ContainerStartMode.Instant;
+                }
 
-            if (model.StartConditionInfo.StartMode != ContainerStartMode.Instant)
-                model.StartAllDownload();
-            
-            ShowNotifyMessage("Container created", false, 3000);
+                ContainerManager.UpdateContainer(model);
+            }
+
+            ShowNotifyMessage("Container created", false, 2000);
             GlobalSupervisor.DownloadPage?.SelectContainer(model);
             DialogManager.Close();
         }
         private void addDownload_Click(object sender, RoutedEventArgs e)
         {
-            if (downloadGrid.SelectedItem is DownloadViewModel viewModel)
+            foreach (var item in downloadGrid.SelectedItems)
             {
-                this.selectedDownloads.Add(viewModel);
+                if (item is DownloadViewModel viewModel)
+                    this.selectedDownloads.Add(viewModel);
             }
             downloadGrid.UnselectAll();
             downloadButtonContent.Content = $"Add Download: ({selectedDownloads.Count})";
