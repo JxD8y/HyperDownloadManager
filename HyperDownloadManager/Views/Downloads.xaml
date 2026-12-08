@@ -729,6 +729,22 @@
                                            ToolTip="Cancel schedule"/>
                                 </StackPanel>
                             </Border>
+
+                            <!-- Compact Container Scheduler Queue Chip -->
+                            <Border Height="22"
+                                    CornerRadius="6"
+                                    Background="{DynamicResource AccentSoftBrush}"
+                                    BorderBrush="{DynamicResource MergeBrush}"
+                                    BorderThickness="1"
+                                    Padding="6,0"
+                                    Margin="6,0,0,0"
+                                    Visibility="{Binding IsSchedulerRunning, Converter={StaticResource BooltoVisiblity}}"
+                                    ToolTip="Container scheduler active">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <xico:PackIconMaterial Kind="PlaylistPlay" Width="12" Height="12" Foreground="{DynamicResource MergeBrush}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding SchedulerStatusText}" FontFamily="{DynamicResource MonoFont}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MergeBrush}"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <!-- Middle: Minimal Start All / Stop All Actions (Custom Containers Only) -->
@@ -975,19 +991,26 @@
                                                    Margin="0,0,10,0"
                                                    VerticalAlignment="Center"/>
 
-                                            <!-- Name & Compact Percentage -->
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                                                <TextBlock Text="{Binding DownloadName}"
+                                            <!-- Name & Compact Percentage (expands dynamically with window width) -->
+                                            <Grid Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding DownloadName}"
+                                                           ToolTip="{Binding DownloadName}"
                                                            FontSize="13"
                                                            FontWeight="SemiBold"
                                                            TextTrimming="CharacterEllipsis"
-                                                           MaxWidth="360"
                                                            VerticalAlignment="Center"
                                                            Foreground="{DynamicResource ForegroundBrush}"/>
-                                                <TextBlock Text="  •  " FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
-                                                <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
-                                                <TextBlock Text="%" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
-                                            </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="  •  " FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding CurrentPercent, Converter={StaticResource FloattoString}}" FontFamily="{DynamicResource MonoFont}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="%" FontSize="11.5" Foreground="{DynamicResource MutedForegroundBrush}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Grid>
 
                                             <!-- Right: Minimal Status Dot + Label, ETA, Speed, Action -->
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">

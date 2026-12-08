@@ -727,14 +727,19 @@ namespace HyperDownloadManager.Views
                     return false;
 
                 string rawText = Clipboard.GetText();
-                if (!KeyboardHelper.TryExtractUrl(rawText, out string? url) || string.IsNullOrWhiteSpace(url))
+                List<string> urls = KeyboardHelper.ExtractUrls(rawText);
+                if (urls.Count == 0)
                     return false;
 
                 ContainerViewModel? targetContainer = ContainerManager.CurrentContainer;
                 if (targetContainer == null)
                     return false;
 
-                DialogManager.ShowDialog("New Download", new NewDownloadDialog(url, targetContainer));
+                NewDownloadDialog dialog = urls.Count == 1
+                    ? new NewDownloadDialog(urls[0], targetContainer)
+                    : new NewDownloadDialog(urls, targetContainer);
+
+                DialogManager.ShowDialog("New Download", dialog);
                 return true;
             }
             catch

@@ -99,6 +99,12 @@ namespace HyperDownloadManager.ViewModels.Download
 
         public static DownloadViewModel Create(DownloadUriInfo downloadInfo,ConfigViewModel configViewModel, ContainerViewModel containerViewModel)
         {
+            if (containerViewModel == null)
+                throw new ArgumentNullException(nameof(containerViewModel));
+
+            if (!containerViewModel.CanAcceptDownload(downloadInfo.Size.OriginData, out string? rejectionReason))
+                throw new InvalidOperationException(rejectionReason ?? "Selected container cannot accept this download.");
+
             ConfigViewModel effectiveConfig = configViewModel ?? new ConfigViewModel();
             if (!string.IsNullOrWhiteSpace(downloadInfo.ResolvedHeaders))
             {
@@ -117,6 +123,11 @@ namespace HyperDownloadManager.ViewModels.Download
                     ConfigViewModel.MinConnectionsLimit,
                     ConfigViewModel.MaxConnectionsLimit);
                 effectiveConfig.UseGlobalConnections = true;
+            }
+
+            if (!containerViewModel.IsMain && containerViewModel.SpeedLimit > 0)
+            {
+                effectiveConfig.SpeedLimit = containerViewModel.SpeedLimit;
             }
 
             DownloadViewModel viewModel = new DownloadViewModel(AllocateUniqueId(), effectiveConfig, containerViewModel);
@@ -291,20 +302,22 @@ namespace HyperDownloadManager.ViewModels.Download
             {
                 if (owner.IsMain)
                 {
-                    owner.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                    DownloadState? prevMain = downloadViewModel.LastMainContainerCountState;
+                    owner.NotifyNodeStateChanged(downloadViewModel, prevMain, state);
                     downloadViewModel.LastMainContainerCountState = state;
                 }
                 else
                 {
-                    owner.OnNodeStateChanged(downloadViewModel.LastContainerCountState, state);
+                    DownloadState? prevOwner = downloadViewModel.LastContainerCountState;
+                    owner.NotifyNodeStateChanged(downloadViewModel, prevOwner, state);
                     downloadViewModel.LastContainerCountState = state;
-                    ContainerManager.MainContainer?.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                    ContainerManager.MainContainer?.NotifyNodeStateChanged(downloadViewModel, downloadViewModel.LastMainContainerCountState, state);
                     downloadViewModel.LastMainContainerCountState = state;
                 }
             }
             else if (ContainerManager.MainContainer != null)
             {
-                ContainerManager.MainContainer.OnNodeStateChanged(downloadViewModel.LastMainContainerCountState, state);
+                ContainerManager.MainContainer.NotifyNodeStateChanged(downloadViewModel, downloadViewModel.LastMainContainerCountState, state);
                 downloadViewModel.LastMainContainerCountState = state;
             }
 

@@ -86,15 +86,34 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             Volatile.Write(ref secondaryLimiter, limiter);
         }
 
+        private long GetEffectiveRateBytesPerSec()
+        {
+            long r1 = sharedLimiter != null ? sharedLimiter.BytesPerSecond : (throttle ? maxBytesPerSecond : 0);
+            long r2 = Volatile.Read(ref secondaryLimiter)?.BytesPerSecond ?? 0;
+            if (r1 > 0 && r2 > 0)
+                return Math.Min(r1, r2);
+            return Math.Max(r1, r2);
+        }
+
+        private int GetPacingSliceSize(int totalLength)
+        {
+            long rate = GetEffectiveRateBytesPerSec();
+            if (rate <= 0)
+                return totalLength;
+
+            int slice = (int)Math.Clamp(rate / 8, 1024L, 65536L);
+            return Math.Min(totalLength, slice);
+        }
+
         protected void Throttle(int bytes)
         {
             if (Disposed || cancellationTokenSource.IsCancellationRequested)
                 return;
 
+            var sec = Volatile.Read(ref secondaryLimiter);
             if (sharedLimiter != null)
             {
-                sharedLimiter.Throttle(bytes, cancellationTokenSource.Token);
-                Volatile.Read(ref secondaryLimiter)?.Throttle(bytes, cancellationTokenSource.Token);
+                SharedRateLimiter.ThrottleDual(sharedLimiter, sec, bytes, cancellationTokenSource.Token);
                 return;
             }
 
@@ -113,7 +132,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
                     }
                 }
             }
-            Volatile.Read(ref secondaryLimiter)?.Throttle(bytes, cancellationTokenSource.Token);
+            sec?.Throttle(bytes, cancellationTokenSource.Token);
         }
 
         protected async ValueTask ThrottleAsync(int bytes, CancellationToken cancellationToken)
@@ -125,9 +144,7 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
             if (sharedLimiter != null)
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cancellationTokenSource.Token);
-                await sharedLimiter.ThrottleAsync(bytes, linked.Token).ConfigureAwait(false);
-                if (sec != null)
-                    await sec.ThrottleAsync(bytes, linked.Token).ConfigureAwait(false);
+                await SharedRateLimiter.ThrottleDualAsync(sharedLimiter, sec, bytes, linked.Token).ConfigureAwait(false);
                 return;
             }
 
@@ -244,17 +261,23 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 
         public override void Write(byte[] buffer, int offset, int count)
         {
-            Throttle(count);
-            if (Length <= maxFileSize || !checkFileSize)
+            int remaining = count;
+            int pos = offset;
+            while (remaining > 0)
             {
-                parent.Write(buffer, offset, count);
-            }
-            else
-            {
-                if (_onMaxFile != null)
+                int slice = GetPacingSliceSize(remaining);
+                Throttle(slice);
+                if (Length <= maxFileSize || !checkFileSize)
                 {
-                    _onMaxFile(this, new StreamEventArgs(0, parent.Length));
+                    parent.Write(buffer, pos, slice);
                 }
+                else
+                {
+                    _onMaxFile?.Invoke(this, new StreamEventArgs(0, parent.Length));
+                    return;
+                }
+                pos += slice;
+                remaining -= slice;
             }
         }
 
@@ -265,14 +288,21 @@ namespace HyperDownloadManager.ViewModels.Download.DownloadIO
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            await ThrottleAsync(buffer.Length, cancellationToken).ConfigureAwait(false);
-            if (Length <= maxFileSize || !checkFileSize)
+            int pos = 0;
+            while (pos < buffer.Length)
             {
-                await parent.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                _onMaxFile?.Invoke(this, new StreamEventArgs(0, parent.Length));
+                int sliceLen = GetPacingSliceSize(buffer.Length - pos);
+                await ThrottleAsync(sliceLen, cancellationToken).ConfigureAwait(false);
+                if (Length <= maxFileSize || !checkFileSize)
+                {
+                    await parent.WriteAsync(buffer.Slice(pos, sliceLen), cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    _onMaxFile?.Invoke(this, new StreamEventArgs(0, parent.Length));
+                    return;
+                }
+                pos += sliceLen;
             }
         }
 

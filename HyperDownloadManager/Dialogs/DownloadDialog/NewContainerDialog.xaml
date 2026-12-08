@@ -174,18 +174,131 @@
                                 <xceed:DateTimePicker x:Name="DatePicker" Visibility="{Binding ElementName=scheduleDateitem, Path=IsSelected, Converter={StaticResource BooltoVisiblity}}"/>
                             </Grid>
                         </Grid>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <HDMControls:LabelTextBox Grid.Column="0" x:Name="maxDownload" IsNumericalInput="True" Minimum="1" HelperContent="Max Download Count" Text="0"/>
-                            <HDMControls:LabelTextBox Grid.Column="2" x:Name="maxFileSize" IsNumericalInput="True" Minimum="0" Text="0" HelperContent="Max Total Size (GB)"/>
-                            <HDMControls:LabelTextBox Grid.Column="4" x:Name="maxSpeed" IsNumericalInput="True" Minimum="0" Text="0" HelperContent="Max Speed (KB/s)" ToolTip="0 indicates no speed limit"/>
-                        </Grid>
+                        <StackPanel Orientation="Vertical">
+                            <!-- Max Download Count Slider -->
+                            <Border CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Max Download Count" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="MaxCountRangeHint" Text="(1 – 100)" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border HorizontalAlignment="Right" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" Padding="8,2">
+                                            <TextBlock x:Name="MaxDownloadValueText" Text="50" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        </Border>
+                                    </Grid>
+                                    <Slider x:Name="MaxDownloadSlider"
+                                            Style="{DynamicResource DiscreteSlider}"
+                                            Minimum="1"
+                                            Maximum="100"
+                                            TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            IsMoveToPointEnabled="True"
+                                            SmallChange="1"
+                                            LargeChange="5"
+                                            ValueChanged="MaxDownloadSlider_ValueChanged"
+                                            ToolTip="Maximum number of downloads allowed in this container"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Max Total File Size Slider -->
+                            <Border CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Max Total File Size" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock Text="(0 = Unlimited)" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border HorizontalAlignment="Right" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" Padding="8,2">
+                                            <TextBlock x:Name="MaxFileSizeValueText" Text="Unlimited" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        </Border>
+                                    </Grid>
+                                    <Slider x:Name="MaxFileSizeSlider"
+                                            Style="{DynamicResource DiscreteSlider}"
+                                            Minimum="0"
+                                            Maximum="23"
+                                            TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            IsMoveToPointEnabled="True"
+                                            SmallChange="1"
+                                            LargeChange="1"
+                                            TickPlacement="BottomRight"
+                                            ValueChanged="MaxFileSizeSlider_ValueChanged"
+                                            ToolTip="Maximum combined size (GB) of all downloads in this container"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Max Speed Slider -->
+                            <Border CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Max Speed" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock Text="(Applies to all downloads)" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border HorizontalAlignment="Right" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" Padding="8,2">
+                                            <TextBlock x:Name="MaxSpeedValueText" Text="Unlimited" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        </Border>
+                                    </Grid>
+                                    <Slider x:Name="MaxSpeedSlider"
+                                            Style="{DynamicResource DiscreteSlider}"
+                                            Minimum="0"
+                                            Maximum="33"
+                                            TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            IsMoveToPointEnabled="True"
+                                            SmallChange="1"
+                                            LargeChange="1"
+                                            TickPlacement="BottomRight"
+                                            ValueChanged="MaxSpeedSlider_ValueChanged"
+                                            ToolTip="Maximum speed limit applied to this container and every download inside it"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Per-Container Scheduler Settings -->
+                            <TextBlock Text="CONTAINER SCHEDULER" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource MutedForegroundBrush}" Margin="2,4,0,8"/>
+                            <Border CornerRadius="8" Background="{DynamicResource BoxBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Concurrent Downloads" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock Text="(Start All)" FontSize="11" Foreground="{DynamicResource MutedForegroundBrush}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border HorizontalAlignment="Right" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" Padding="8,2">
+                                            <TextBlock x:Name="MaxConcurrentValueText" Text="3 parallel" FontFamily="{DynamicResource MonoFont}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PrimaryBrush}"/>
+                                        </Border>
+                                    </Grid>
+                                    <Slider x:Name="MaxConcurrentSlider"
+                                            Style="{DynamicResource DiscreteSlider}"
+                                            Minimum="1"
+                                            Maximum="21"
+                                            TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            IsMoveToPointEnabled="True"
+                                            SmallChange="1"
+                                            LargeChange="1"
+                                            TickPlacement="BottomRight"
+                                            ValueChanged="MaxConcurrentSlider_ValueChanged"
+                                            ToolTip="Maximum downloads running simultaneously when Start All or scheduled start runs (connections per download are preserved)"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Start Order" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <ComboBox Grid.Column="1" x:Name="ScheduleOrderCombo" SelectedIndex="0">
+                                    <ComboBoxItem Content="Queue Order (Default)"/>
+                                    <ComboBoxItem Content="Smallest File First"/>
+                                    <ComboBoxItem Content="Largest File First"/>
+                                    <ComboBoxItem Content="Most Completed First"/>
+                                    <ComboBoxItem Content="Fastest Server (Ping)"/>
+                                    <ComboBoxItem Content="Name (A-Z)"/>
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
