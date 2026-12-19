@@ -32,11 +32,11 @@ jobs:
         run: dotnet test --configuration Release --no-build --verbosity normal
 
       - name: Publish Desktop App
-        run: dotnet publish ./HyperDownloadManager/HyperDownloadManager.csproj -c Release -r win-x64 --self-contained false -o ./publish
+        run: dotnet publish ./HyperDownloadManager/HyperDownloadManager.csproj -p:PublishProfile=ReleaseSingleFile
 
       - name: Zip Build Output
         shell: pwsh
-        run: Compress-Archive -Path ./publish/* -DestinationPath ./Hdm-v2.0.${{ github.run_number }}.zip
+        run: Compress-Archive -Path ./HyperDownloadManager/bin/Publish/win-x64/* -DestinationPath ./Hdm-v2.0.${{ github.run_number }}.zip
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
